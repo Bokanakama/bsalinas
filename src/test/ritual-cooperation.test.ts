@@ -5,7 +5,7 @@ import { ritualAligned, ritualNeedle } from "@/lib/ritual-tuning";
 function awake(): G.GameState {
   let s = G.newState("esquecidos");
   for (const [id, animal] of [["a", "gato"], ["b", "coelho"], ["c", "coala"], ["d", "panda"]] as const) s = G.join(s, id, id, animal);
-  return G.horrorTick({ ...G.start(s), round: 8 }, 1000, 0);
+  return G.awakenLegacyCurse({ ...G.start(s), round: 8 }, 1000, 0);
 }
 function at(s: G.GameState, id: string, pos: number, balance?: number) {
   return { ...s, players: s.players.map((p) => p.id === id ? { ...p, pos, ...(balance === undefined ? {} : { balance }) } : p) };

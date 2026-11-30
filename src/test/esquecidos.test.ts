@@ -5,7 +5,7 @@ import { notesFor } from "@/components/UpdateNotes";
 
 const playing = (city: G.CityId = "esquecidos") => G.start(G.join(G.join(G.newState(city), "a", "Ana", "gato"), "b", "Bia", "coelho"));
 // Existing saved crises keep their sequential altar rule.
-const awake = () => { const s = G.horrorTick({ ...playing(), round: 8 }, 1000, 0); return s.curse ? { ...s, curse: { ...s.curse, freeAltars: false } } : s; };
+const awake = () => { const s = G.awakenLegacyCurse({ ...playing(), round: 8 }, 1000, 0); return s.curse ? { ...s, curse: { ...s.curse, freeAltars: false } } : s; };
 const bal = (s: G.GameState, id: string) => s.players.find((p) => p.id === id)?.balance;
 
 describe("Cidade dos Esquecidos", () => {
@@ -15,7 +15,7 @@ describe("Cidade dos Esquecidos", () => {
     expect(ALTARS.map((i) => board[i]?.name)).toEqual(["Altar do Início", "Masmorra Esquecida", "Santuário em Ruínas", "O Abismo"]);
   });
   it("wakes at eight completed rounds, never at seven", () => {
-    expect(G.horrorTick({ ...playing(), round: 7 }, 1000).curse).toBeUndefined();
+    expect(G.awakenLegacyCurse({ ...playing(), round: 7 }, 1000).curse).toBeUndefined();
     expect(awake().curse?.stage).toBe("awake");
   });
   it("also wakes when 50 percent of properties have owners", () => {
@@ -23,11 +23,12 @@ describe("Cidade dos Esquecidos", () => {
     const ids = G.boardFor(s).flatMap((sq, i) => sq.kind === "property" ? [i] : []);
     const half = Math.ceil(ids.length / 2);
     const owners = Object.fromEntries(ids.slice(0, half - 1).map((i) => [i, "a"]));
-    expect(G.horrorTick({ ...s, owners }, 1000).curse).toBeUndefined();
-    expect(G.horrorTick({ ...s, owners: Object.fromEntries(ids.slice(0, half).map((i) => [i, "a"])) }, 1000).curse?.stage).toBe("awake");
+    expect(G.awakenLegacyCurse({ ...s, owners }, 1000).curse).toBeUndefined();
+    expect(G.awakenLegacyCurse({ ...s, owners: Object.fromEntries(ids.slice(0, half).map((i) => [i, "a"])) }, 1000).curse?.stage).toBe("awake");
   });
   it("waits for the current payment or movement before awakening", () => {
     const s = { ...playing(), round: 8, moving: true };
+    expect(G.awakenLegacyCurse(s, 1000)).toBe(s);
     expect(G.horrorTick(s, 1000)).toBe(s);
     const pending: G.GameState = { ...s, moving: false, pending: { kind: "buy", square: 1, playerId: "a" } };
     expect(G.horrorTick(pending, 1000)).toBe(pending);
@@ -37,7 +38,7 @@ describe("Cidade dos Esquecidos", () => {
     expect(awake().curse?.torches).toEqual({ a: 2, b: 2 });
   });
   it("persists a different ritual order without changing on later ticks", () => {
-    const s = G.horrorTick({ ...playing(), round: 8 }, 1000, 0.75);
+    const s = G.awakenLegacyCurse({ ...playing(), round: 8 }, 1000, 0.75);
     expect(s.curse?.order).toEqual([45, 0, 17, 28]);
     expect(G.horrorTick(s, 2000, 0).curse?.order).toEqual([45, 0, 17, 28]);
   });
@@ -156,6 +157,6 @@ describe("Cidade dos Esquecidos", () => {
       expect(G.startBonus(s)).toBe(200);
       expect(notesFor(city).some((n) => /maldição|Fantasma errante/.test(n))).toBe(false);
     }
-    expect(notesFor("esquecidos").some((n) => /ritual não termina/.test(n))).toBe(true);
+    expect(notesFor("esquecidos").some((n) => /Banquete das Sombras/.test(n))).toBe(true);
   });
 });

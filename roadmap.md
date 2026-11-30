@@ -84,3 +84,10 @@
 ## Habilidades de manutenção (prompts 31 e 32)
 - [x] Criar e ativar a habilidade Corrigir Bugs.
 - [x] Criar e ativar a habilidade Refatorar Código.
+
+## Esquecidos: crise em dois atos (prompt-40)
+- [x] Trocar dois cards quaisquer (exceto cantos) a cada 2 minutos, com retorno animado do par anterior.
+- [x] Banquete das Sombras na 2ª volta de todos: 3 sacrifícios (sangue, tributo ou imóvel) em 2:30.
+- [x] Fuga das Trevas na 4ª volta de todos: névoa a cada 30 s, passar pelo Início, fim da partida por patrimônio.
+- [x] Verificar regras (testes) e TV/celular no navegador; salas antigas mantêm o ritual.
+

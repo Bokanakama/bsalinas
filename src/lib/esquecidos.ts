@@ -89,3 +89,49 @@ export const ESQUECIDOS_EVENTS: { kind: CityEventKind; text: string }[] = [
   { kind: "temporal", text: "Silêncio nas criptas: o bairro das capelas não cobra aluguel por 1 rodada." },
   { kind: "padroeira", text: "Relógio ao contrário: o Altar do Início paga B$ 400 por 2 minutos." },
 ];
+/** New rooms: every two minutes two non-corner cards trade places; the previous pair returns first. */
+export const DRIFT_MS = 120_000;
+export const BANQUET_LAPS = 2;
+export const FLIGHT_LAPS = 4;
+export const BANQUET_MS = 150_000;
+export const BANQUET_FLAMES = 3;
+export const BLOOD_COST = 40;
+export const TRIBUTE_COST = 250;
+export const BANQUET_PENALTY = 30;
+export const BANQUET_IDLE_PENALTY = 50;
+export const FLIGHT_FOG_MS = 30_000;
+export const FLIGHT_MS = 8 * FLIGHT_FOG_MS;
+export const SWALLOW_TOLL = 50;
+export const LEFT_BEHIND_PENALTY = 50;
+export type SacrificeKind = "blood" | "property" | "tribute";
+export interface Drift {
+  /** layout[slot] = original square index shown in that slot. */
+  layout: number[];
+  nextAt: number;
+  last?: [number, number];
+  count: number;
+}
+export interface Banquet {
+  startedAt: number;
+  deadline: number;
+  offerings: { playerId: string; kind: SacrificeKind }[];
+  result?: "won" | "lost";
+  resolvedAt?: number;
+}
+export interface Flight {
+  startedAt: number;
+  deadline: number;
+  /** Laps when the flight began; a player is safe after passing the Início once more. */
+  base: Record<string, number>;
+  consumed: number[];
+  fogGroups: number[];
+  nextFogAt: number;
+  result?: "escaped" | "timeout";
+}
+export interface Dread {
+  sanity: Record<string, number>;
+  banquet?: Banquet;
+  flight?: Flight;
+}
+export const BANQUET_MESSAGE = "A Entidade acordou faminta. Apaguem as três Chamas Negras com sacrifícios antes que o tempo acabe.";
+export const FLIGHT_MESSAGE = "A Névoa Voraz começou a devorar a cidade. Corram até o Altar do Início!";

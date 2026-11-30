@@ -3,7 +3,7 @@ import * as G from "@/lib/game";
 import { ALTARS, CRISIS_MS, GHOST_MIN_MS, GHOST_MAX_MS } from "@/lib/esquecidos";
 const playing = () => G.start(G.join(G.join(G.newState("esquecidos"), "a", "Ana", "gato"), "b", "Bia", "coelho"));
 // Legacy sequential crisis fixtures retain the original saved-room rules.
-const awake = () => { const s = G.horrorTick({ ...playing(), round: 8 }, 1000, 0); return s.curse ? { ...s, curse: { ...s.curse, freeAltars: false } } : s; };
+const awake = () => { const s = G.awakenLegacyCurse({ ...playing(), round: 8 }, 1000, 0); return s.curse ? { ...s, curse: { ...s.curse, freeAltars: false } } : s; };
 const bal = (s: G.GameState, id: string) => s.players.find((p) => p.id === id)?.balance;
 
 describe("Esquecidos mid-game crisis", () => {
@@ -28,7 +28,7 @@ describe("Esquecidos mid-game crisis", () => {
   });
   it("ghost deadlines stay between 15 and 30 seconds", () => {
     for (const random of [0, .25, .75, 1]) {
-      const s = G.horrorTick({ ...playing(), round: 8 }, 1000, random);
+      const s = G.awakenLegacyCurse({ ...playing(), round: 8 }, 1000, random);
       expect(s.curse?.nextGhostAt).toBeGreaterThanOrEqual(1000 + GHOST_MIN_MS);
       expect(s.curse?.nextGhostAt).toBeLessThanOrEqual(1000 + GHOST_MAX_MS);
     }

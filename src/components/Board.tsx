@@ -1,4 +1,4 @@
-import { boardFor, buildingName, cityOf, groupTag, HOUSE_MULT, housesAt, isMortgaged, money, ownsGroup, rentFor, startBonus, horrorActive, availableAltars, type GameState } from "@/lib/game";
+import { boardFor, boardLayout, dreadAct, fogged, buildingName, cityOf, groupTag, HOUSE_MULT, housesAt, isMortgaged, money, ownsGroup, rentFor, startBonus, horrorActive, availableAltars, type GameState } from "@/lib/game";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Ghost } from "lucide-react";
 import { Animal } from "./Animal";
@@ -140,7 +140,8 @@ export function Board({ state, center, side, displayPos, focus, horrorSound = tr
     return () => clearTimeout(timer);
   }, [hitId, horrorSound, state.curse?.stage]);
   const horror = cityOf(state) === "esquecidos";
-  const boardRef = usePropertyFlights(state.curse?.layout?.join(",") ?? "original", horror);
+  const boardRef = usePropertyFlights(boardLayout(state)?.join(",") ?? "original", horror);
+  const act = dreadAct(state);
   const turnId = state.players[state.turn]?.id;
   return (
     <div ref={boardRef} style={{ width: "min(100cqw, calc(100cqh * 16 / 9))", height: "min(100cqh, calc(100cqw * 3 / 4))", containerType: "size" }} className="relative overflow-hidden rounded-[1.6cqw] border border-border/20 bg-[var(--board-gap)] shadow-[var(--shadow-soft)]">
@@ -152,7 +153,7 @@ export function Board({ state, center, side, displayPos, focus, horrorSound = tr
           const { r, c, side } = cell(i);
           const owner = state.players.find((p) => p.id === state.owners[i]);
           const here = state.players.filter((p) => (displayPos[p.id] ?? p.pos) === i);
-          const consumed = cityOf(state) === "esquecidos" && !!state.curse?.consumed.includes(i);
+          const consumed = cityOf(state) === "esquecidos" && (!!state.curse?.consumed.includes(i) || fogged(state, i));
           const prop = sq.kind === "property";
           const rent = prop ? rentFor(state, i) : 0;
           const h = housesAt(state, i);
@@ -168,7 +169,7 @@ export function Board({ state, center, side, displayPos, focus, horrorSound = tr
             </div>
           );
           const ring = focus === i ? "animate-glow z-20 ring-4 ring-secondary ring-offset-2 ring-offset-background" : full ? "monopoly-glow z-10" : "";
-          const base = `${horror ? "horror-tile" : ""} ${horrorActive(state) && state.curse?.altars[i] ? "ritual-cleansed" : ""} ${horrorActive(state) && availableAltars(state).includes(i) ? "ritual-target" : ""} ${horrorActive(state) && here.some((p) => !p.out && (state.curse?.torches[p.id] ?? 0) > 0 && (state.curse?.sanity[p.id] ?? 0) > 0) ? "torch-lit" : ""} ${consumed ? "fog-consumed" : ""} relative overflow-hidden text-left shadow-[0_1px_0_color-mix(in_oklab,var(--foreground)_10%,transparent)] transition-[transform,box-shadow] duration-200 hover:z-20 hover:-translate-y-[0.15cqw] ${ring}`;
+          const base = `${horror ? "horror-tile" : ""} ${horrorActive(state) && state.curse?.altars[i] ? "ritual-cleansed" : ""} ${(horrorActive(state) && availableAltars(state).includes(i)) || (act === "flight" && i === 0) ? "ritual-target" : ""} ${horrorActive(state) && here.some((p) => !p.out && (state.curse?.torches[p.id] ?? 0) > 0 && (state.curse?.sanity[p.id] ?? 0) > 0) ? "torch-lit" : ""} ${consumed ? "fog-consumed" : ""} relative overflow-hidden text-left shadow-[0_1px_0_color-mix(in_oklab,var(--foreground)_10%,transparent)] transition-[transform,box-shadow] duration-200 hover:z-20 hover:-translate-y-[0.15cqw] ${ring}`;
 
           if (CORNER[i]) {
             const k = CORNER[i]!;
@@ -191,7 +192,7 @@ export function Board({ state, center, side, displayPos, focus, horrorSound = tr
           ) : null;
 
           return (
-            <button data-property-id={prop ? (state.curse?.layout?.[i] ?? i) : undefined} type="button" onClick={() => setPicked(i)} key={i} style={{ gridRow: r, gridColumn: c }} className={`${base} flex rounded-[0.5cqw] bg-card text-card-foreground ${horiz ? (side === "left" ? "flex-row-reverse" : "flex-row") : "flex-col"} ${mort ? "grayscale-[60%]" : ""}`}>
+            <button data-property-id={horror ? (boardLayout(state)?.[i] ?? i) : undefined} type="button" onClick={() => setPicked(i)} key={i} style={{ gridRow: r, gridColumn: c }} className={`${base} flex rounded-[0.5cqw] bg-card text-card-foreground ${horiz ? (side === "left" ? "flex-row-reverse" : "flex-row") : "flex-col"} ${mort ? "grayscale-[60%]" : ""}`}>
               {band}
               <div className={`flex min-w-0 flex-1 flex-col items-center justify-between text-center ${horiz ? "px-[0.4cqw] py-[0.2cqw] justify-center gap-[0.2cqw]" : "px-[0.2cqw] pb-[0.2cqw] pt-[0.6cqw]"}`}>
                 {!prop && !horiz && <Icon name={KIND_ICON[sq.kind] ?? "luck"} className={`size-[1.6cqw] shrink-0 ${KIND_TONE[sq.kind] ?? ""}`} />}
@@ -219,12 +220,12 @@ export function Board({ state, center, side, displayPos, focus, horrorSound = tr
             </button>
           );
         })}
-        <div style={{ gridRow: `2 / ${R}`, gridColumn: `2 / ${C}` }} className={`filigrana ${horrorActive(state) ? "crisis-center" : ""} relative grid min-h-0 grid-cols-[1fr_minmax(0,0.85fr)] gap-[1cqw] overflow-hidden rounded-[1cqw] border border-border/10 p-[1cqw]`}>
+        <div style={{ gridRow: `2 / ${R}`, gridColumn: `2 / ${C}` }} className={`filigrana ${horrorActive(state) || act ? "crisis-center" : ""} ${act === "banquet" ? "banquet-center" : ""} relative grid min-h-0 grid-cols-[1fr_minmax(0,0.85fr)] gap-[1cqw] overflow-hidden rounded-[1cqw] border border-border/10 p-[1cqw]`}>
           <div style={{ containerType: "inline-size" }} className="flex min-h-0 flex-col items-center justify-center gap-[1.5cqw] overflow-hidden text-center">{center}</div>
           {side && <div className="flex min-h-0 flex-col gap-[0.8cqh] overflow-y-auto">{side}</div>}
         </div>
       </div>
-      {horrorActive(state) && <div aria-hidden="true" className="horror-fog" />}
+      {(horrorActive(state) || act) && <div aria-hidden="true" className="horror-fog" />}
       {horrorActive(state) && <WanderingGhost position={state.curse?.ghost ?? 28} />}
       {horrorActive(state) && impact && <div aria-hidden="true" className="ghost-impact" />}
       {picked !== null && <Details state={state} i={picked} onClose={() => setPicked(null)} />}

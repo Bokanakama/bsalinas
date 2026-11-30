@@ -58,3 +58,4 @@ use the editor.
 - New crises opt into flexible altars; saved crises without the flag keep their sequence, and altar appeals reserve/refund funds on the master queue — preserves compatibility and prevents duplicate charges.
 - Shadow pacts live outside room state in capability-gated private storage; original join-seat bindings authorize private reads/answers, and only the master applies idempotent settlement after resolution — prevents participant-wide secret leakage.
 - Ritual tuning is a local, optional timing interaction with no financial penalty; final offerings remain master-validated — keeps accessibility and room authority intact.
+- Esquecidos rooms without a saved curse use the two-act dread (Banquete at every player's 2nd lap, Fuga at the 4th) and a timed two-minute card drift on non-corner slots, all pure functions in game.ts run by the master tick; rooms with a saved curse keep the legacy ritual — new rules stay simple without breaking saved rooms.

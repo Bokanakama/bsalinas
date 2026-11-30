@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { boardFor, horrorTick, join, newState, start } from "@/lib/game";
+import { awakenLegacyCurse, boardFor, join, newState, start } from "@/lib/game";
 
 describe("Immutable board layout cache", () => {
   it("reuses an unchanged validated layout and resolves a new permutation independently", () => {
     const playing = start(join(join(newState("esquecidos"), "a", "Ana", "gato"), "b", "Bia", "coelho"));
-    const awake = horrorTick({ ...playing, round: 9 }, 1000);
+    const awake = awakenLegacyCurse({ ...playing, round: 9 }, 1000);
     const curse = awake.curse;
     if (!curse) throw new Error("Expected active curse");
     const base = boardFor(awake);

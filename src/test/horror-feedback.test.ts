@@ -3,7 +3,7 @@ import * as G from "@/lib/game";
 import { horrorFeedback } from "@/lib/horror-feedback";
 
 function fixture(pos = 0, sanity = 100): G.GameState {
-  const s = G.horrorTick({ ...G.start(G.join(G.join(G.newState("esquecidos"), "a", "Ana", "gato"), "b", "Bia", "coelho")), round: 8 }, 1000, 0);
+  const s = G.awakenLegacyCurse({ ...G.start(G.join(G.join(G.newState("esquecidos"), "a", "Ana", "gato"), "b", "Bia", "coelho")), round: 8 }, 1000, 0);
   if (!s.curse) throw new Error("Missing curse");
   return { ...s, players: s.players.map((p) => ({ ...p, pos })), curse: { ...s.curse, ghost: 0, sanity: { a: sanity, b: 100 } } };
 }

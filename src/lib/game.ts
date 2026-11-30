@@ -1,4 +1,4 @@
-import { ALTARS, ALTAR_HELP_MS, CRISIS_MS, GHOST_MIN_MS, GHOST_MAX_MS, GHOST_TRIBUTE, SHIFT_MIN_MS, SHIFT_MAX_MS, SEAL_REWARD, PENALTY_PER_SEAL, CURSE_MESSAGE, CURSE_ROUND, ESQUECIDOS_BOARD, ESQUECIDOS_CARDS, ESQUECIDOS_EVENTS, FOG_MS, RITUAL_COST, type Curse } from "./esquecidos";
+import { BANQUET_FLAMES, BANQUET_IDLE_PENALTY, BANQUET_LAPS, BANQUET_MESSAGE, BANQUET_MS, BANQUET_PENALTY, BLOOD_COST, DRIFT_MS, FLIGHT_FOG_MS, FLIGHT_LAPS, FLIGHT_MESSAGE, FLIGHT_MS, LEFT_BEHIND_PENALTY, SWALLOW_TOLL, TRIBUTE_COST, type Dread, type Drift, type SacrificeKind, ALTARS, ALTAR_HELP_MS, CRISIS_MS, GHOST_MIN_MS, GHOST_MAX_MS, GHOST_TRIBUTE, SHIFT_MIN_MS, SHIFT_MAX_MS, SEAL_REWARD, PENALTY_PER_SEAL, CURSE_MESSAGE, CURSE_ROUND, ESQUECIDOS_BOARD, ESQUECIDOS_CARDS, ESQUECIDOS_EVENTS, FOG_MS, RITUAL_COST, type Curse } from "./esquecidos";
 import { BORO_BOARD, BORO_CARDS, BORO_EVENTS } from "./boro";
 import { BEAST_BITE, BEAST_START, RELIC_NAMES, RELIC_SQUARES, RELIC_STEAL, SELVA_BOARD, SELVA_CARDS, SELVA_EVENTS } from "./selva";
 // Pure game rules for Banco Imobiliário Salinas. The master device is the only writer of GameState.
@@ -131,13 +131,16 @@ export const LUCK_CARDS: LuckCard[] = [
 
 export const cityOf = (s?: Pick<GameState, "city">): CityId => s?.city === "boro" || s?.city === "selva" || s?.city === "esquecidos" ? s.city : "salinas";
 const resolvedBoards = new WeakMap<number[], Square[]>();
-export function boardFor(s?: Pick<GameState, "city"> & Partial<Pick<GameState, "curse">>): Square[] {
+/** Esquecidos slot permutation: two-minute drift in new rooms, lap swaps in saved legacy crises. */
+export const boardLayout = (s?: Partial<Pick<GameState, "curse" | "drift">>) => s?.drift?.layout ?? s?.curse?.layout;
+const FIXED_SLOTS = new Set<number>(ALTARS);
+export function boardFor(s?: Pick<GameState, "city"> & Partial<Pick<GameState, "curse" | "drift">>): Square[] {
   const base = ({ salinas: BOARD, boro: BORO_BOARD, selva: SELVA_BOARD, esquecidos: ESQUECIDOS_BOARD })[cityOf(s)];
-  const layout = s?.curse?.layout;
+  const layout = boardLayout(s);
   if (cityOf(s) !== "esquecidos" || !layout) return base;
   const cached = resolvedBoards.get(layout);
   if (cached) return cached;
-  const valid = layout.length === base.length && new Set(layout).size === base.length && layout.every((source, i) => Number.isInteger(source) && base[source] && (source === i || (base[source]?.kind === "property" && base[i]?.kind === "property")));
+  const valid = layout.length === base.length && new Set(layout).size === base.length && layout.every((source, i) => Number.isInteger(source) && base[source] && (source === i || (!FIXED_SLOTS.has(source) && !FIXED_SLOTS.has(i))));
   const board = valid ? layout.map((source, i) => base[source] ?? base[i] ?? { name: "", kind: "rest" as const }) : base;
   resolvedBoards.set(layout, board);
   return board;
@@ -235,6 +238,9 @@ export interface GameState {
   /** Esquecidos only: shared cooperative crisis, no private roles in public state. */
   curse?: Curse;
   horrorOptions?: { pact: boolean };
+  /** Esquecidos rooms without a legacy curse: two-act crisis and timed card drift. */
+  dread?: Dread;
+  drift?: Drift;
 }
 
 export const newState = (city: CityId = "salinas"): GameState => ({
@@ -547,6 +553,7 @@ export function finishCollect(s: GameState, now = Date.now()): GameState {
 /** Rent: stations scale by count, utilities by dice, streets double with full color and multiply with barraquinhas. */
 export function rentFor(s: GameState, square: number): number {
   if (horrorActive(s) || (cityOf(s) === "esquecidos" && s.curse?.stage === "forgotten" && s.curse.consumed.includes(square))) return 0;
+  if (fogged(s, square)) return 0;
   const sq = boardFor(s)[square]!;
   const owner = s.owners[square];
   const base = sq.rent ?? 0;
@@ -986,14 +993,10 @@ export function shiftProperties(s: GameState, random: number): GameState {
     `Todos passaram pelo Início! ${c.lastShift ? "Os imóveis anteriores voltaram. " : ""}${ESQUECIDOS_BOARD[a]?.name} e ${ESQUECIDOS_BOARD[b]?.name} trocaram de lugar; donos e obras acompanham.`, "info");
 }
 
-/** Master-only tick: every randomized deadline and result is saved once for every device. */
-export function horrorTick(s: GameState, now: number, random = 0): GameState {
-  if (cityOf(s) !== "esquecidos" || s.phase !== "playing") return s;
-  if (horrorActive(s) && s.curse && now >= (s.curse.deadline ?? s.curse.awakenedAt + CRISIS_MS)) return horrorFinish(s, false, now);
-  s = expireAltarAppeal(s, now);
-  if (s.moving) return s;
-  if (s.pending) return s;
-  if (!s.curse) {
+
+/** Saved-room/test helper for the original ritual crisis; new rooms use the two-act dread. */
+export function awakenLegacyCurse(s: GameState, now: number, random = 0): GameState {
+  if (cityOf(s) !== "esquecidos" || s.phase !== "playing" || s.curse || s.moving || s.pending) return s;
     const properties = boardFor(s).filter((sq) => sq.kind === "property").length;
     if ((s.round ?? 0) < CURSE_ROUND && Object.keys(s.owners).length < Math.ceil(properties / 2)) return s;
     const rotate = Math.min(3, Math.max(0, Math.floor(random * 4)));
@@ -1001,6 +1004,15 @@ export function horrorTick(s: GameState, now: number, random = 0): GameState {
     const curse: Curse = { version: 2, freeAltars: true, helpers: [], stage: "awake", awakenedAt: now, deadline: now + CRISIS_MS, nextFogAt: now + FOG_MS, nextShiftAt: now + intervalFrom(random, SHIFT_MIN_MS, SHIFT_MAX_MS), nextGhostAt: now + intervalFrom(random, GHOST_MIN_MS, GHOST_MAX_MS), ghost: 28, shiftLaps: Object.fromEntries(s.players.filter((p) => !p.out).map((p) => [p.id, p.laps ?? 0])), fogGroups: [], consumed: [], altars: {}, sanity: Object.fromEntries(s.players.filter((p) => !p.out).map((p) => [p.id, 100])), torches: Object.fromEntries(s.players.filter((p) => !p.out).map((p) => [p.id, 2])), clue: 0, order };
     return say({ ...s, curse, cityEvent: null, offer: null, card: null, transfer: null, players: s.players.map((p) => ({ ...p, jail: 0, doubles: 0 })) }, CURSE_MESSAGE, "bad");
   }
+
+/** Master-only tick: every randomized deadline and result is saved once for every device. */
+export function horrorTick(s: GameState, now: number, random = 0): GameState {
+  if (cityOf(s) !== "esquecidos" || s.phase !== "playing") return s;
+  if (horrorActive(s) && s.curse && now >= (s.curse.deadline ?? s.curse.awakenedAt + CRISIS_MS)) return horrorFinish(s, false, now);
+  s = expireAltarAppeal(s, now);
+  if (s.moving) return s;
+  if (s.pending) return s;
+  if (!s.curse) return dreadTick(s, now, random);
   if (!horrorActive(s)) return shiftProperties(s, random);
   if (now >= (s.curse.deadline ?? s.curse.awakenedAt + CRISIS_MS)) return horrorFinish(s, false, now);
   let next = s;
@@ -1179,4 +1191,130 @@ export function settleShadowPact(s: GameState, pact: { playerId: string; accepte
   const owners = { ...s.owners };
   for (const i of c.consumed) if (boardFor(s)[i]?.kind === "property") owners[i] = p.id;
   return say({ ...patch(s, p.id, { balance: p.balance + refund }), owners, curse }, `${p.name} revelou o Pacto das Sombras: escapou da penalidade e herdou os imóveis na névoa, ainda sem aluguel.`, "bad");
+}
+
+// ---------- Esquecidos two-act dread (new rooms) ----------
+export const fogged = (s: GameState, square: number) => {
+  const f = s.dread?.flight;
+  return cityOf(s) === "esquecidos" && !!f && !f.result && f.consumed.includes(square);
+};
+export const dreadAct = (s: GameState): "banquet" | "flight" | null => {
+  if (cityOf(s) !== "esquecidos" || s.phase !== "playing" || s.curse) return null;
+  if (s.dread?.flight && !s.dread.flight.result) return "flight";
+  if (s.dread?.banquet && !s.dread.banquet.result) return "banquet";
+  return null;
+};
+export const hasEscaped = (s: GameState, id: string) => {
+  const f = s.dread?.flight, p = s.players.find((x) => x.id === id);
+  return !!f && !!p && (p.laps ?? 0) > (f.base[id] ?? p.laps ?? 0);
+};
+const alivePlayers = (s: GameState) => s.players.filter((p) => !p.out);
+const cut = (balance: number, percent: number) => Math.floor(Math.max(0, balance) * percent / 100);
+
+/** Restore the previous pair, then exchange two random non-corner cards; owners, works and fog travel with them. */
+export function driftCards(s: GameState, now: number, random: number): GameState {
+  if (cityOf(s) !== "esquecidos" || s.phase !== "playing" || s.curse) return s;
+  const d = s.drift;
+  if (!d) return { ...s, drift: { layout: ESQUECIDOS_BOARD.map((_, i) => i), nextAt: now + DRIFT_MS, count: 0 } };
+  if (now < d.nextAt) return s;
+  const slots = ESQUECIDOS_BOARD.flatMap((_, i) => FIXED_SLOTS.has(i) || d.last?.includes(i) ? [] : [i]);
+  const r = Math.min(1, Math.max(0, random));
+  const offset = Math.min(slots.length - 1, Math.floor(r * slots.length));
+  const a = slots[offset], b = slots[(offset + 1 + (Math.floor(r * 104_729) % (slots.length - 1))) % slots.length];
+  if (a === undefined || b === undefined || a === b) return { ...s, drift: { ...d, nextAt: now + DRIFT_MS } };
+  const layout = ESQUECIDOS_BOARD.map((_, i) => i);
+  layout[a] = b; layout[b] = a;
+  const destination = (old: number) => layout.indexOf(d.layout[old] ?? old);
+  function remap<T>(record: Record<string, T> | undefined): Record<string, T> {
+    return Object.fromEntries(Object.entries(record ?? {}).map(([i, value]) => [destination(Number(i)), value]));
+  }
+  const f = s.dread?.flight;
+  const dread = s.dread && f ? { ...s.dread, flight: { ...f, consumed: f.consumed.map(destination) } } : s.dread;
+  return say({ ...s, owners: remap(s.owners), houses: remap(s.houses), mortgaged: remap(s.mortgaged), offer: null, ...(dread ? { dread } : {}),
+    drift: { layout, nextAt: now + DRIFT_MS, last: [a, b], count: d.count + 1 } },
+    `A terra tremeu! ${d.last ? "Os cards anteriores voltaram. " : ""}${ESQUECIDOS_BOARD[a]?.name} e ${ESQUECIDOS_BOARD[b]?.name} trocaram de lugar.`, "info");
+}
+
+function finishBanquet(s: GameState, won: boolean, now: number): GameState {
+  const b = s.dread?.banquet;
+  if (!s.dread || !b || b.result) return s;
+  const dread: Dread = { ...s.dread, banquet: { ...b, result: won ? "won" : "lost", resolvedAt: now } };
+  if (won) return say({ ...s, dread }, "As três Chamas Negras se apagaram. A Entidade adormeceu… por enquanto.", "good");
+  const offered = new Set(b.offerings.map((o) => o.playerId));
+  const players = s.players.map((p) => p.out ? p : { ...p, balance: p.balance - cut(p.balance, offered.has(p.id) ? BANQUET_PENALTY : BANQUET_IDLE_PENALTY) });
+  return say({ ...s, players, dread }, `A Entidade se alimentou: todos perderam ${BANQUET_PENALTY}% do saldo; quem não sacrificou nada perdeu ${BANQUET_IDLE_PENALTY}%.`, "bad");
+}
+
+/** Any active player may feed the Entidade at any time; three offerings in total end the banquet. */
+export function offerSacrifice(s: GameState, id: string, kind: SacrificeKind, square?: number, now = Date.now()): GameState {
+  const d = s.dread, b = d?.banquet, p = s.players.find((x) => x.id === id);
+  if (dreadAct(s) !== "banquet" || !d || !b || !p || p.out || s.moving) return s;
+  let next = s;
+  const sanity = { ...d.sanity };
+  if (kind === "blood") {
+    if ((sanity[id] ?? 100) < BLOOD_COST) return s;
+    sanity[id] = (sanity[id] ?? 100) - BLOOD_COST;
+    next = say(next, `${p.name} ofereceu o próprio sangue: −${BLOOD_COST} de sanidade.`, "bad");
+  } else if (kind === "tribute") {
+    if (s.pending || p.balance < TRIBUTE_COST) return s;
+    next = say(move(next, id, BANK, TRIBUTE_COST, "Tributo à Entidade"), `${p.name} jogou ${money(TRIBUTE_COST)} no Abismo.`, "bad");
+  } else if (kind === "property") {
+    if (s.pending || square === undefined || !Number.isInteger(square) || s.owners[square] !== id) return s;
+    const owners = { ...s.owners }, houses = { ...s.houses }, mortgaged = { ...s.mortgaged };
+    delete owners[square]; delete houses[square]; delete mortgaged[square];
+    next = say({ ...next, owners, houses, mortgaged, offer: null }, `${p.name} queimou ${boardFor(s)[square]?.name}: o imóvel virou cinzas.`, "bad");
+  } else return s;
+  const offerings = [...b.offerings, { playerId: id, kind }];
+  next = { ...next, dread: { ...d, sanity, banquet: { ...b, offerings } } };
+  return offerings.length >= BANQUET_FLAMES ? finishBanquet(next, true, now) : next;
+}
+
+function finishFlight(s: GameState, now: number): GameState {
+  const f = s.dread?.flight;
+  if (!s.dread || !f || f.result) return s;
+  const all = alivePlayers(s).every((p) => hasEscaped(s, p.id));
+  const players = s.players.map((p) => p.out || hasEscaped(s, p.id) ? p : { ...p, balance: p.balance - cut(p.balance, LEFT_BEHIND_PENALTY) });
+  let next: GameState = { ...s, players, pending: null, moving: false, offer: null, dread: { ...s.dread, flight: { ...f, result: all ? "escaped" : "timeout", consumed: [] } } };
+  const ranked = alivePlayers(next).sort((a, b) => netWorth(next, b.id) - netWorth(next, a.id));
+  const winner = ranked[0];
+  next = say(next, all ? "Todos chegaram ao Altar do Início. A maldição foi quebrada!" : `A névoa engoliu quem ficou para trás: −${LEFT_BEHIND_PENALTY}% do saldo.`, all ? "good" : "bad");
+  return say({ ...next, phase: "over", winner: winner?.id ?? null }, `${winner?.name ?? "Ninguém"} venceu a Cidade dos Esquecidos com ${money(winner ? netWorth(next, winner.id) : 0)} em patrimônio!`, "good");
+}
+
+function flightTick(s: GameState, now: number, random: number): GameState {
+  const f = s.dread?.flight;
+  if (!s.dread || !f || f.result) return s;
+  if (alivePlayers(s).every((p) => hasEscaped(s, p.id)) || now >= f.deadline) return finishFlight(s, now);
+  if (now < f.nextFogAt) return s;
+  const groups = Array.from({ length: 8 }, (_, g) => g).filter((g) => !f.fogGroups.includes(g));
+  const group = groups[Math.min(groups.length - 1, Math.max(0, Math.floor(random * groups.length)))];
+  if (group === undefined) return { ...s, dread: { ...s.dread, flight: { ...f, nextFogAt: now + FLIGHT_FOG_MS } } };
+  const consumed = [...new Set([...f.consumed, ...boardFor(s).flatMap((sq, i) => sq.group === group ? [i] : [])])];
+  let next: GameState = say({ ...s, dread: { ...s.dread, flight: { ...f, consumed, fogGroups: [...f.fogGroups, group], nextFogAt: now + FLIGHT_FOG_MS } } }, `A Névoa Voraz devorou mais um bairro. Corram para o Início!`, "bad");
+  for (const p of alivePlayers(next).filter((p) => consumed.includes(p.pos) && !hasEscaped(next, p.id))) {
+    const toll = Math.min(SWALLOW_TOLL, Math.max(0, p.balance));
+    next = say(move(next, p.id, BANK, toll, "Engolido pela névoa"), `${p.name} foi engolido pela névoa: −${money(toll)}.`, "bad");
+  }
+  return next;
+}
+
+/** Master-only tick for rooms without a legacy curse: drift, Act 1 at lap 2, Act 2 at lap 4. */
+function dreadTick(s: GameState, now: number, random: number): GameState {
+  let next = driftCards(s, now, random);
+  const alive = alivePlayers(next);
+  if (!alive.length) return next;
+  const minLaps = Math.min(...alive.map((p) => p.laps ?? 0));
+  const d = next.dread;
+  if (!d?.banquet) {
+    if (minLaps < BANQUET_LAPS) return next;
+    const sanity = Object.fromEntries(alive.map((p) => [p.id, 100]));
+    return say({ ...next, dread: { sanity, banquet: { startedAt: now, deadline: now + BANQUET_MS, offerings: [] } } }, BANQUET_MESSAGE, "bad");
+  }
+  if (!d.banquet.result) return now >= d.banquet.deadline ? finishBanquet(next, false, now) : next;
+  if (!d.flight) {
+    if (minLaps < FLIGHT_LAPS) return next;
+    const base = Object.fromEntries(alive.map((p) => [p.id, p.laps ?? 0]));
+    return say({ ...next, dread: { ...d, flight: { startedAt: now, deadline: now + FLIGHT_MS, base, consumed: [], fogGroups: [], nextFogAt: now + FLIGHT_FOG_MS } } }, FLIGHT_MESSAGE, "bad");
+  }
+  return flightTick(next, now, random);
 }

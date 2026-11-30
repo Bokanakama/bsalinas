@@ -6,6 +6,7 @@ import { createRefreshQueue, roomPollMs } from "@/lib/room-sync";
 import * as G from "@/lib/game";
 import { SelvaRulesButton } from "@/components/SelvaGuide";
 import { CurseReveal, HorrorPanel, HorrorRulesButton } from "@/components/HorrorPanel";
+import { DreadPanel } from "@/components/DreadPanel";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Board } from "@/components/Board";
@@ -87,6 +88,7 @@ function Master() {
         if (s === before) return;
         break;
       }
+      case "offerSacrifice": { const h = p as { kind?: string; square?: number }; if (h.kind === "blood" || h.kind === "tribute" || h.kind === "property") s = G.offerSacrifice(s, a.player_id, h.kind, h.square === undefined ? undefined : Number(h.square), Date.now()); break; }
       case "configureHorror": s = G.configureHorror(s, !!(p as { pact?: boolean }).pact); break;
       case "purifyAltar": { const h = p as { square?: number; sacrifice?: number }; s = G.purifyAltar(s, a.player_id, Number(h.square), h.sacrifice); break; }
       case "requestAltarHelp": s = G.requestAltarHelp(s, a.player_id, Number((p as { square?: number }).square), Date.now()); break;
@@ -499,6 +501,7 @@ function Master() {
       <Gazette state={state} className="text-[clamp(10px,1.7vh,18px)]" />
       <RelicTracker state={state} className="text-[clamp(10px,1.7vh,18px)]" />
       <HorrorPanel state={state} />
+      <DreadPanel state={state} />
       <div className="grid grid-cols-2 gap-[0.8vh]">
         {ranking.map((p) => {
           const i = state.players.indexOf(p);
