@@ -8,7 +8,6 @@ import { SelvaRulesButton } from "@/components/SelvaGuide";
 import { CurseReveal, HorrorPanel, HorrorRulesButton } from "@/components/HorrorPanel";
 import { DreadPanel } from "@/components/DreadPanel";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { Board } from "@/components/Board";
 import { DicePair } from "@/components/Dice";
 import { music, sfx, voice, type VoiceClip } from "@/lib/sfx";
@@ -429,7 +428,7 @@ function Master() {
         <p className="font-display text-[5.0cqw]">Entre pelo celular</p>
         <div className="rounded-lg border-4 border-border bg-card p-2"><QRCodeSVG value={joinUrl} size={256} style={{ width: "34cqw", height: "34cqw" }} /></div>
         <p className="font-display text-[9cqw] leading-none tracking-[0.3em] text-primary">{code}</p>
-        {G.cityOf(state) === "esquecidos" && <label className="flex items-center gap-3 text-sm"><Switch aria-label="Pacto das Sombras opcional" checked={state.horrorOptions?.pact === true} onCheckedChange={(pact) => hostAct("configureHorror", { pact })} /><span>Pacto das Sombras · traição opcional</span></label>}
+        {/* The Shadow Pact belongs to the legacy ritual; new rooms use the two-act dread. */}
         <button
           onClick={() => { sfx.unlock(); commit(G.start(state)); }}
           disabled={state.players.length < 2}
