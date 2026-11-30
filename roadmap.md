@@ -82,5 +82,5 @@
 - [x] Pacto secreto opcional por sala: oferta e escolha privadas, mestre resolve benefícios sem expor papéis aos participantes; acesso cruzado e identidade alegada negados em sala de teste.
 
 ## Habilidades de manutenção (prompts 31 e 32)
-- [ ] Criar e ativar a habilidade Corrigir Bugs.
-- [ ] Criar e ativar a habilidade Refatorar Código.
+- [x] Criar e ativar a habilidade Corrigir Bugs.
+- [x] Criar e ativar a habilidade Refatorar Código.
