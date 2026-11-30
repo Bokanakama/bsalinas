@@ -80,3 +80,7 @@
 - [x] Ecos privados, impacto do fantasma na TV e peões perdidos nas sombras.
 - [x] Verificar regras, TV e quatro celulares (146 testes; vaquinha 120+50+30, sintonia errada/certa, quatro selos, bônus, ecos e ataque; prazo final com restituição e pacto, sem pagamento duplicado).
 - [x] Pacto secreto opcional por sala: oferta e escolha privadas, mestre resolve benefícios sem expor papéis aos participantes; acesso cruzado e identidade alegada negados em sala de teste.
+
+## Habilidades de manutenção (prompts 31 e 32)
+- [ ] Criar e ativar a habilidade Corrigir Bugs.
+- [ ] Criar e ativar a habilidade Refatorar Código.
