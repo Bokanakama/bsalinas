@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, Dice5, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HorrorRules } from "@/components/HorrorPanel";
@@ -15,6 +15,8 @@ export const Route = createFileRoute("/esquecidos")({
     { property: "og:description", content: "Dinheiro, propriedades, sacrifícios e uma fuga desesperada pelo Altar do Início. Um novo mapa de terror psicológico no Banco Boró." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary_large_image" },
+    { property: "og:image", content: cover.url },
+    { name: "twitter:image", content: cover.url },
   ] }),
   component: ForgottenLobby,
 });
@@ -23,8 +25,11 @@ function ForgottenLobby() {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const creating = useRef(false);
   const [error, setError] = useState("");
   async function create() {
+    if (creating.current) return;
+    creating.current = true;
     setBusy(true); setError("");
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -33,11 +38,11 @@ function ForgottenLobby() {
         catch (err) { if (!(err instanceof Error) || err.message !== "Código indisponível." || attempt === 3) throw err; }
       }
     } catch { setError("A cidade não abriu seus portões. Confira a internet e tente novamente."); }
-    finally { setBusy(false); }
+    finally { creating.current = false; setBusy(false); }
   }
   return <main className="esquecidos-game min-h-dvh bg-background text-foreground">
     <header className="relative flex min-h-72 items-end overflow-hidden sm:min-h-96">
-      <img src={cover.url} srcSet={`${coverSmall.url} 640w, ${cover.url} 1280w`} sizes="100vw" decoding="async" alt="Cidade abandonada em miniatura, torre do relógio e altares acesos entre casas esquecidas" className="absolute inset-0 size-full object-cover" fetchPriority="high" />
+      <img src={cover.url} srcSet={`${coverSmall.url} 640w, ${cover.url} 1280w`} sizes="100vw" width={1536} height={1024} decoding="async" alt="Cidade abandonada em miniatura, torre do relógio e altares acesos entre casas esquecidas" className="absolute inset-0 size-full object-cover" fetchPriority="high" />
       <div className="absolute inset-0 bg-background/55" />
       <div className="relative mx-auto w-full max-w-4xl px-5 py-7"><Link to="/" className="mb-6 inline-flex min-h-11 items-center gap-2 text-sm font-semibold"><ArrowLeft className="size-4" />Banco Boró</Link><p className="mb-2 text-xs font-bold uppercase text-secondary">Boró · terror psicológico · 2 a 6 jogadores</p><h1 className="font-display text-4xl sm:text-5xl">Cidade dos Esquecidos</h1><p className="mt-3 max-w-lg text-sm leading-relaxed">A cidade vende imóveis. Mas não permite que seus moradores partam.</p></div>
     </header>

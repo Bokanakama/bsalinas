@@ -1,9 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
-import { getPlayerId, sendAction, setPlayerId, useRoomState } from "@/lib/room";
+import { getPlayerId, setPlayerId, useRoomState } from "@/lib/room";
 import * as G from "@/lib/game";
 import { DicePair } from "@/components/Dice";
-import { Button } from "@/components/ui/button";
+import { ActionButton as Button, ActionPending } from "@/components/ActionButton";
+import { ConnectionStatus } from "@/components/ConnectionStatus";
+import { RoomSkeleton } from "@/components/RoomSkeleton";
+import { useNetworkStatus } from "@/hooks/useNetworkStatus";
+import { usePlayerAction } from "@/hooks/usePlayerAction";
 import { paymentText } from "@/lib/payment-text";
 import { Animal } from "@/components/Animal";
 import { TransferShow } from "@/components/TransferShow";
@@ -42,7 +46,8 @@ const btn = "min-h-12 w-full rounded-xl border-4 border-border py-3 font-display
 
 function Wallet() {
   const { code } = Route.useParams();
-  const { state, missing } = useRoomState(code);
+  const { state, missing, syncFailed } = useRoomState(code);
+  const online = useNetworkStatus();
   const [pid, setPid] = useState("");
   const [name, setName] = useState("");
   const [animal, setAnimal] = useState("");
@@ -54,11 +59,11 @@ function Wallet() {
   const [joinError, setJoinError] = useState("");
   useEffect(() => setPid(getPlayerId()), []);
 
-  const [netFail, setNetFail] = useState(false);
+  const { act: send, pending, failed: netFail } = usePlayerAction(code, pid, state?.lastActionAt);
   const act = useCallback((type: string, payload: Record<string, unknown> = {}) => {
     sfx.unlock();
-    void sendAction(code, pid, type, payload).then((ok) => setNetFail(!ok));
-  }, [code, pid]);
+    void send(type, payload);
+  }, [send]);
 
   const me = state?.players.find((p) => p.id === pid);
   const cur = state ? G.current(state) : undefined;
@@ -97,7 +102,7 @@ function Wallet() {
   useEffect(() => { if (jailed && !wasJailed.current) navigator.vibrate?.([150, 100, 150]); wasJailed.current = jailed; }, [jailed]);
 
   if (missing) return <Center>Sala {code} não existe. <Link to="/" className="text-primary underline">Voltar</Link></Center>;
-  if (!state || !pid) return <Center><span className="flex flex-col items-center gap-3"><span className="animate-spin-slow text-5xl">🎲</span>Conectando à sala…</span></Center>;
+  if (!state || !pid) return <RoomSkeleton online={online} failed={syncFailed} />;
 
   if (!me) {
     if (state.phase !== "lobby") {
@@ -109,11 +114,11 @@ function Wallet() {
             <p className="font-sans text-sm text-muted-foreground">Toque no seu bichinho para voltar com o seu saldo e seus terrenos.</p>
             <div className="grid grid-cols-2 gap-2">
               {seats.map((p) => (
-                <button key={p.id} type="button" onClick={() => { if (window.confirm(`Você é ${p.name}?`)) { setPlayerId(p.id); setPid(p.id); } }} className="flex flex-col items-center rounded-xl border-4 border-border bg-muted p-2">
+                <Button key={p.id} type="button" onClick={() => { if (window.confirm(`Você é ${p.name}?`)) { setPlayerId(p.id); setPid(p.id); } }} className="flex flex-col items-center rounded-xl border-4 border-border bg-muted p-2">
                   <Animal id={p.animal} className="h-16 w-auto" />
                   <span className="font-display" style={{ color: p.color }}>{p.name}</span>
                   <span className="text-xs">Sou eu (Reconectar)</span>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -121,7 +126,7 @@ function Wallet() {
       );
     }
     return (
-      <Center>
+      <ActionPending.Provider value={pending}><Center>
         <form onSubmit={(e) => { e.preventDefault(); if (name.trim() && animal) { setJoinError(""); act("join", { name, animal }); setSent(true); } }} className="w-full max-w-sm space-y-3 rounded-2xl border-4 border-border bg-card p-5 shadow-[6px_6px_0_var(--foreground)]">
           <h1 className="font-display text-3xl text-primary">Sala {code}</h1>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={16} placeholder="Seu nome" aria-label="Seu nome" autoComplete="nickname" className="w-full rounded-xl border-4 border-border bg-background p-3 text-xl" />
@@ -130,18 +135,18 @@ function Wallet() {
             {G.ANIMALS.map((a) => {
               const off = taken.has(a.id);
               return (
-                <button type="button" key={a.id} disabled={off} onClick={() => { setAnimal(a.id); setJoinError(""); }}
+                <Button type="button" key={a.id} disabled={off} onClick={() => { setAnimal(a.id); setJoinError(""); }}
                   className={`relative flex flex-col items-center rounded-xl border-4 p-1 transition ${animal === a.id ? "scale-105 border-border bg-secondary" : "border-transparent bg-muted"} disabled:opacity-30`}>
                   <Animal id={a.id} className={`h-20 w-auto ${animal === a.id ? "animate-bob" : ""}`} />
                   <span className="text-xs font-bold">{off ? "Ocupado" : a.name}</span>
-                </button>
+                </Button>
               );
             })}
           </div>
           {joinError && <p role="alert" className="rounded-lg bg-destructive p-2 font-sans text-sm font-bold text-destructive-foreground">{joinError}</p>}
-          <button disabled={sent || !animal || !name.trim()} className={`${btn} bg-primary text-primary-foreground`}>{sent ? "Entrando…" : "Entrar na partida"}</button>
+          <Button disabled={sent || !animal || !name.trim()} className={`${btn} bg-primary text-primary-foreground`}>{sent ? "Entrando…" : "Entrar na partida"}</Button>
         </form>
-      </Center>
+      </Center></ActionPending.Provider>
     );
   }
 
@@ -152,12 +157,9 @@ function Wallet() {
   const touchesMe = t && (t.from === pid || t.to === pid);
 
   return (
-    <main className={`${G.cityOf(state) === "salinas" ? "" : `${G.cityOf(state)}-game `}${G.horrorActive(state) ? "curse-awake " : ""}azulejo mx-auto flex min-h-dvh max-w-md flex-col gap-3 p-3`}>
-      {netFail && (
-        <button role="alert" onClick={() => setNetFail(false)} className="sticky top-2 z-50 rounded-xl border-4 border-border bg-destructive px-3 py-2 text-sm font-bold text-destructive-foreground">
-          📶 Sua jogada não chegou ao tabuleiro. Confira a internet e toque de novo.
-        </button>
-      )}
+    <ActionPending.Provider value={pending}><main className={`${G.cityOf(state) === "salinas" ? "" : `${G.cityOf(state)}-game `}${G.horrorActive(state) ? "curse-awake " : ""}azulejo mx-auto flex min-h-dvh max-w-md flex-col gap-3 p-3 pb-6`}>
+      <ConnectionStatus online={online} syncing={pending} failed={syncFailed} />
+      {netFail && <p role="alert" className="rounded-lg bg-destructive p-3 text-sm font-bold text-destructive-foreground">Sua jogada não foi confirmada. Confira o tabuleiro antes de tentar novamente.</p>}
       {G.cityOf(state) === "selva" && <><SelvaIntro /><div className="flex justify-end"><SelvaRulesButton className="border-border bg-card" /></div></>}
       <header style={{ "--player-color": me.color } as CSSProperties} className="wallet-heading player-summary cedula relative overflow-hidden rounded-2xl border-4 border-border p-4 shadow-[6px_6px_0_var(--foreground)]">
         <div className="flex items-center justify-between text-xs font-bold uppercase tracking-widest text-muted-foreground">
@@ -179,8 +181,8 @@ function Wallet() {
           <p className="font-display text-2xl">{G.money(me.loan)} a pagar</p>
           <p className="mb-2 text-xs text-muted-foreground">Pague quando sobrar Boró. Enquanto dever, o Banco não libera obras.</p>
           <div className="grid grid-cols-3 gap-2">
-            {[50, 100].map((v) => <button key={v} disabled={me.balance < Math.min(v, me.loan!)} onClick={() => act("repayLoan", { amount: v })} className={`${btn} bg-muted text-sm`}>Pagar {G.money(Math.min(v, me.loan!))}</button>)}
-            <button disabled={me.balance < me.loan} onClick={() => act("repayLoan", { amount: me.loan! })} className={`${btn} bg-secondary text-sm`}>Quitar</button>
+            {[50, 100].map((v) => <Button key={v} disabled={me.balance < Math.min(v, me.loan!)} onClick={() => act("repayLoan", { amount: v })} className={`${btn} bg-muted text-sm`}>Pagar {G.money(Math.min(v, me.loan!))}</Button>)}
+            <Button disabled={me.balance < me.loan} onClick={() => act("repayLoan", { amount: me.loan! })} className={`${btn} bg-secondary text-sm`}>Quitar</Button>
           </div>
         </Card>
       )}
@@ -211,13 +213,13 @@ function Wallet() {
             <div className="mb-2 rounded-xl border-4 border-border bg-muted p-2">
               <p className="font-display">👮 Na Delegacia ({me.jail} tentativa{me.jail > 1 ? "s" : ""})</p>
               <p className="mb-2 text-sm">Tire dupla nos dados para sair, ou pague a fiança.</p>
-              <button disabled={me.balance < G.JAIL_FINE} onClick={() => act("bail")} className={`${btn} bg-secondary`}>Pagar fiança {G.money(G.JAIL_FINE)}</button>
+              <Button disabled={me.balance < G.JAIL_FINE} onClick={() => act("bail")} className={`${btn} bg-secondary`}>Pagar fiança {G.money(G.JAIL_FINE)}</Button>
             </div>
           ) : null}
           {myTurn && !pd && state.phase === "playing" && (
-            <button disabled={state.moving || (G.horrorActive(state) && (state.curse?.sanity[pid] ?? 0) <= 0)} onClick={() => { sfx.dice(); navigator.vibrate?.([40, 60, 40]); act("roll", { rollId: state.rollId }); }} className={`${btn} bg-primary py-5 text-2xl text-primary-foreground`}>
+            <Button disabled={state.moving || (G.horrorActive(state) && (state.curse?.sanity[pid] ?? 0) <= 0)} onClick={() => { sfx.dice(); navigator.vibrate?.([40, 60, 40]); act("roll", { rollId: state.rollId }); }} className={`${btn} bg-primary py-5 text-2xl text-primary-foreground`}>
               {state.moving ? "Andando…" : "🎲 Jogar dados"}
-            </button>
+            </Button>
           )}
           {state.event && <p key={state.event.id} className="animate-pop mt-2 text-sm font-bold">{paymentText(state.event.text)}</p>}
         </Card>
@@ -238,11 +240,11 @@ function Wallet() {
               <>
                 <div className="grid grid-cols-3 gap-2">
                   {[G.AUCTION_STEP, 50, 100].map((inc) => (
-                    <button key={inc} disabled={pd.bid + inc > G.bidPower(state, pid, pd.square)} onClick={() => act("bid", { amount: pd.bid + inc })} className={`${btn} bg-secondary text-base`}>+{inc}</button>
+                    <Button key={inc} disabled={pd.bid + inc > G.bidPower(state, pid, pd.square)} onClick={() => act("bid", { amount: pd.bid + inc })} className={`${btn} bg-secondary text-base`}>+{inc}</Button>
                   ))}
                 </div>
                 {(() => { const f = G.financeSplit(me.balance, pd.bid + G.AUCTION_STEP); return f.loan > 0 ? <p className="mt-2 text-xs text-muted-foreground">🏛️ Crédito do Banco: até {G.money(G.auctionCredit(state, pid, pd.square))}. Se ganhar acima do seu saldo, você paga metade do saldo e o resto vira financiamento.</p> : null; })()}
-                <button onClick={() => act("pass")} className={`${btn} mt-2 bg-muted text-base`}>Passar</button>
+                <Button onClick={() => act("pass")} className={`${btn} mt-2 bg-muted text-base`}>Passar</Button>
               </>
             ) : (
               <p className="text-sm text-muted-foreground">{pd.order.includes(pid) ? "Aguarde sua vez de dar lance." : "Você saiu deste leilão."}</p>
@@ -260,8 +262,8 @@ function Wallet() {
             <p className="mb-3 text-sm">Preço <b>{G.money(sq.price ?? 0)}</b> · Você tem {G.money(me.balance)}</p>
             <div className="mb-3"><TitleInfo state={state} square={pd.square} /></div>
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => act("buy", { accept: true })} className={`${btn} bg-success text-success-foreground`}>Comprar</button>
-              <button onClick={() => act("buy", { accept: false })} className={`${btn} bg-muted text-base`}>Não quero</button>
+              <Button onClick={() => act("buy", { accept: true })} className={`${btn} bg-success text-success-foreground`}>Comprar</Button>
+              <Button onClick={() => act("buy", { accept: false })} className={`${btn} bg-muted text-base`}>Não quero</Button>
             </div>
           </Card>
         );
@@ -282,7 +284,7 @@ function Wallet() {
           {pd.paid.includes(pid) ? (
             <p className="mt-2 font-display text-success">✓ {G.money(pd.amount)} enviado!</p>
           ) : (
-            <button onClick={() => { sfx.pix(); act("payCollect"); }} className={`${btn} mt-2 bg-success text-success-foreground`}>💸 Enviar {G.money(pd.amount)}</button>
+            <Button onClick={() => { sfx.pix(); act("payCollect"); }} className={`${btn} mt-2 bg-success text-success-foreground`}>💸 Enviar {G.money(pd.amount)}</Button>
           )}
         </Card>
       )}
@@ -293,8 +295,8 @@ function Wallet() {
           <p className="mb-2">Você precisa de <b>{G.money(pd.amount)}</b> ({pd.reason}). Tem {G.money(me.balance)}.</p>
           <p className="mb-3 text-sm text-muted-foreground">Venda {G.buildingName(state, false, true)}, hipoteque ou negocie terrenos em "Seus bairros" abaixo e depois pague.</p>
           <div className="flex gap-2">
-            <button disabled={me.balance < pd.amount} onClick={() => act("payDebt")} className={`${btn} bg-success text-success-foreground`}>Pagar dívida</button>
-            <button onClick={() => act("giveUp")} className={`${btn} bg-muted`}>Declarar falência</button>
+            <Button disabled={me.balance < pd.amount} onClick={() => act("payDebt")} className={`${btn} bg-success text-success-foreground`}>Pagar dívida</Button>
+            <Button onClick={() => act("giveUp")} className={`${btn} bg-muted`}>Declarar falência</Button>
           </div>
         </Card>
       )}
@@ -333,8 +335,8 @@ function Wallet() {
             <p className="mb-3">Você recebe: <b>{get}</b></p>
             <div className="flex gap-2">
               {me.balance < o.cashTo && <p className="mb-2 text-sm font-bold text-destructive">Saldo insuficiente para pagar {G.money(o.cashTo)}.</p>}
-              <button disabled={me.balance < o.cashTo} onClick={() => act("tradeAnswer", { id: o.id, accept: true })} className={`${btn} bg-success text-success-foreground`}>Aceitar negociação</button>
-              <button onClick={() => act("tradeAnswer", { id: o.id, accept: false })} className={`${btn} bg-muted`}>Recusar</button>
+              <Button disabled={me.balance < o.cashTo} onClick={() => act("tradeAnswer", { id: o.id, accept: true })} className={`${btn} bg-success text-success-foreground`}>Aceitar negociação</Button>
+              <Button onClick={() => act("tradeAnswer", { id: o.id, accept: false })} className={`${btn} bg-muted`}>Recusar</Button>
             </div>
           </Card>
         );
@@ -342,19 +344,20 @@ function Wallet() {
       {state.offer?.from === pid && (
         <Card>
           <p className="text-sm">Aguardando resposta: {G.offerText(state, state.offer)}…</p>
-          <button onClick={() => act("tradeAnswer", { id: state.offer!.id, accept: false })} className={`${btn} mt-2 bg-muted text-base`}>Cancelar oferta</button>
+          <Button onClick={() => act("tradeAnswer", { id: state.offer!.id, accept: false })} className={`${btn} mt-2 bg-muted text-base`}>Cancelar oferta</Button>
         </Card>
       )}
 
 
       {state.phase === "playing" && !me.out && state.players.filter((p) => !p.out).length > 1 && (
-        <button disabled={!!state.offer} onPointerEnter={() => void loadTrade()} onFocus={() => void loadTrade()} onClick={() => setTrade({})} className={`${btn} w-full bg-accent text-accent-foreground`}>🤝 Negociar</button>
+        <Button disabled={!!state.offer} onPointerEnter={() => void loadTrade()} onFocus={() => void loadTrade()} onClick={() => setTrade({})} className={`${btn} w-full bg-accent text-accent-foreground`}>🤝 Negociar</Button>
       )}
+      {state.phase === "playing" && !myTurn && !me.out && <nav aria-label="Enquanto aguarda" className="flex gap-2"><Button variant="outline" className="min-h-11 flex-1" onClick={() => { if (mine.length) document.getElementById("wallet-neighborhoods")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); else setMap(true); }}>{mine.length ? "Ver meus aluguéis" : "Explorar mapa"}</Button><Button variant="outline" className="min-h-11 flex-1" disabled={!!state.offer} onClick={() => setTrade({})}>Propor troca</Button></nav>}
       {mine.length > 0 && <Neighborhoods state={state} pid={pid} balance={me.balance} act={act} onInspect={setInspect} onSell={(i) => setTrade({ give: [i] })} onTrade={(to) => !state.offer && state.phase === "playing" && setTrade({ to })} />}
 
       {state.phase !== "lobby" && !me.out && <StreetStrip state={state} playerId={pid} onPick={setInspect} />}
-      {state.phase !== "lobby" && <button onPointerEnter={() => void loadMap()} onFocus={() => void loadMap()} onClick={() => setMap(true)} className="mx-auto min-h-12 rounded-xl px-3 text-sm font-bold text-primary underline underline-offset-4">🗺️ Ver Tabuleiro Completo</button>}
-      <Suspense fallback={<div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-background/95 p-4"><p role="status" className="font-display">Carregando…</p><Button variant="outline" onClick={() => { setMap(false); setInspect(null); setTrade(null); }}>Fechar</Button></div>}>
+      {state.phase !== "lobby" && <Button onPointerEnter={() => void loadMap()} onFocus={() => void loadMap()} onClick={() => setMap(true)} className="mx-auto min-h-12 rounded-xl px-3 text-sm font-bold text-primary underline underline-offset-4">🗺️ Ver Tabuleiro Completo</Button>}
+      <Suspense fallback={<div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-background/95 p-4"><RoomSkeleton online={online} /><Button variant="outline" onClick={() => { setMap(false); setInspect(null); setTrade(null); }}>Fechar</Button></div>}>
       {map && <MiniMap state={state} onClose={() => setMap(false)} />}
       {inspect !== null && <PropertyDetails state={state} square={inspect} onClose={() => setInspect(null)} />}
 
@@ -366,7 +369,7 @@ function Wallet() {
       )}
       </Suspense>
       {state.phase === "playing" && !me.out && <ReactionBar onReact={(emoji) => { navigator.vibrate?.(15); act("react", { emoji }); }} />}
-    </main>
+    </main></ActionPending.Provider>
   );
 }
 
@@ -383,7 +386,7 @@ function Neighborhoods({ state, pid, balance, act, onSell, onInspect, onTrade }:
   const groups = [...new Set(G.boardFor(state).map((b, i) => (state.owners[i] === pid ? b.group : undefined)).filter((g): g is number => g !== undefined))].sort((a, b) => a - b);
   const label = (g: number) => (g === 8 ? "Rodoviárias" : g === 9 ? "Companhias" : `Bairro ${g + 1}`);
   return (
-    <section className="space-y-2">
+    <section id="wallet-neighborhoods" className="space-y-2">
       <p className="font-display">Seus bairros</p>
       {groups.map((g) => {
         const sqs = G.boardFor(state).map((b, i) => ({ b, i })).filter(({ b }) => b.group === g);
@@ -391,8 +394,8 @@ function Neighborhoods({ state, pid, balance, act, onSell, onInspect, onTrade }:
         const full = have === sqs.length;
         return (
           <div key={g} className="overflow-hidden rounded-xl border-4 border-border bg-card shadow-[4px_4px_0_var(--foreground)]">
-            <div className="flex items-center justify-between px-3 py-1 font-display text-sm" style={{ background: `var(--group-${g})` }}>
-              <span><b className="mr-1 rounded px-1 text-card" style={{ background: `var(--group-${g})` }}>{G.groupTag(g)}</b>{label(g)}</span>
+            <div className="flex items-center justify-between px-3 py-1 font-display text-sm" style={{ borderLeft: `8px solid var(--group-${g})` }}>
+              <span><b className="mr-1 rounded bg-foreground px-1 text-background">{G.groupTag(g)}</b>{label(g)}</span>
               <span className="rounded-full bg-card px-2 text-xs">{full ? "🌟 Completo" : `${have} de ${sqs.length}`}</span>
             </div>
             <ul className="divide-y-2 divide-border">
@@ -401,11 +404,11 @@ function Neighborhoods({ state, pid, balance, act, onSell, onInspect, onTrade }:
                 if (owner?.id !== pid) return (
                   <li key={i}>
                     <div className="flex min-h-12 w-full items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground">
-                      <button type="button" onClick={() => onInspect(i)} className="min-h-10 flex-1 truncate text-left">{b.name} <span aria-hidden className="text-xs">ⓘ</span></button>
+                      <Button type="button" onClick={() => onInspect(i)} className="min-h-10 flex-1 truncate text-left">{b.name} <span aria-hidden className="text-xs">ⓘ</span></Button>
                       {owner ? (
-                        <button type="button" onClick={() => onTrade(owner.id)} aria-label={`Negociar com ${owner.name}`} className="flex min-h-10 items-center gap-1 rounded-lg bg-muted px-1.5">
+                        <Button type="button" onClick={() => onTrade(owner.id)} aria-label={`Negociar com ${owner.name}`} className="flex min-h-10 items-center gap-1 rounded-lg bg-muted px-1.5">
                           <Animal id={owner.animal} className="h-7 w-auto drop-shadow-sm" /><span className="text-xs font-bold" style={{ color: owner.color }}>{owner.name}</span><span aria-hidden>🤝</span>
-                        </button>
+                        </Button>
                       ) : <span className="text-xs">Livre · {G.money(b.price ?? 0)}</span>}
                     </div>
                   </li>
@@ -417,28 +420,28 @@ function Neighborhoods({ state, pid, balance, act, onSell, onInspect, onTrade }:
                 return (
                   <li key={i} className={`px-3 py-1.5 text-sm ${mort ? "bg-muted" : ""}`}>
                     <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => onInspect(i)} className="min-h-10 flex-1 truncate text-left font-bold underline decoration-dotted underline-offset-4">{b.name}</button>
+                      <Button type="button" onClick={() => onInspect(i)} className="min-h-10 flex-1 truncate text-left font-bold underline decoration-dotted underline-offset-4">{b.name}</Button>
                       <span className="text-xs">{h ? (h >= G.MAX_HOUSES ? "🏠" : "⛺".repeat(h)) : ""} {mort ? "Hipotecado" : `Aluguel ${G.money(G.rentFor(state, i))}`}</span>
                     </div>
                     {state.phase === "playing" && !G.horrorActive(state) && (
                       <div className="mt-1 flex gap-1 overflow-hidden rounded-md border-2 border-border">
                         {mort ? (
-                          <button disabled={state.moving || balance < G.unmortgageCost(i, state)} onClick={() => act("unmortgage", { square: i })} className={`${miniBtn} bg-muted`}>Resgatar {G.money(G.unmortgageCost(i, state))}</button>
+                          <Button disabled={state.moving || balance < G.unmortgageCost(i, state)} onClick={() => act("unmortgage", { square: i })} className={`${miniBtn} bg-muted`}>Resgatar {G.money(G.unmortgageCost(i, state))}</Button>
                         ) : !groupHasHouses && (
                           <>
-                            <button disabled={state.moving} onClick={() => act("mortgage", { square: i })} className={`${miniBtn} bg-muted`}>Hipotecar +{G.money(G.mortgageValue(i, state))}</button>
-                            <button disabled={!!state.offer} onClick={() => onSell(i)} className={`${miniBtn} bg-accent text-accent-foreground`}>Negociar</button>
+                            <Button disabled={state.moving} onClick={() => act("mortgage", { square: i })} className={`${miniBtn} bg-muted`}>Hipotecar +{G.money(G.mortgageValue(i, state))}</Button>
+                            <Button disabled={!!state.offer} onClick={() => onSell(i)} className={`${miniBtn} bg-accent text-accent-foreground`}>Negociar</Button>
                           </>
                         )}
                         {h > 0 && (
-                          <button disabled={state.moving || G.boardFor(state).some((x, j) => x.group === g && G.housesAt(state, j) > h)} onClick={() => { if (window.confirm(`Vender ${h >= G.MAX_HOUSES ? `o ${G.buildingName(state, true)}` : `${G.buildingArticle(state)} ${G.buildingName(state)}`} de ${G.boardFor(state)[i]!.name} por ${G.money(G.houseSaleValue(g))}?`)) act("sellHouse", { square: i }); }} className="min-h-8 rounded-lg bg-muted px-2 py-1 text-xs font-semibold disabled:opacity-40">
+                          <Button disabled={state.moving || G.boardFor(state).some((x, j) => x.group === g && G.housesAt(state, j) > h)} onClick={() => { if (window.confirm(`Vender ${h >= G.MAX_HOUSES ? `o ${G.buildingName(state, true)}` : `${G.buildingArticle(state)} ${G.buildingName(state)}`} de ${G.boardFor(state)[i]!.name} por ${G.money(G.houseSaleValue(g))}?`)) act("sellHouse", { square: i }); }} className="min-h-8 rounded-lg bg-muted px-2 py-1 text-xs font-semibold disabled:opacity-40">
                             Vender {G.buildingName(state, h >= G.MAX_HOUSES)} +{G.money(G.houseSaleValue(g))}
-                          </button>
+                          </Button>
                         )}
                         {canBuild && (
-                          <button disabled={state.moving || balance < G.houseCost(g) || !!state.players.find((x) => x.id === pid)?.loan} onClick={() => act("build", { square: i })} className={`${miniBtn} bg-secondary`}>
+                          <Button disabled={state.moving || balance < G.houseCost(g) || !!state.players.find((x) => x.id === pid)?.loan} onClick={() => act("build", { square: i })} className={`${miniBtn} bg-secondary`}>
                             {h === G.MAX_HOUSES - 1 ? "🏠" : "⛺"} {G.money(G.houseCost(g))}
-                          </button>
+                          </Button>
                         )}
                       </div>
                     )}
@@ -456,9 +459,9 @@ function Neighborhoods({ state, pid, balance, act, onSell, onInspect, onTrade }:
 function ReactionBar({ onReact }: { onReact: (e: string) => void }) {
   const [cool, setCool] = useState(false);
   return (
-    <div className="sticky bottom-2 z-30 flex justify-between gap-1 rounded-full border-4 border-border bg-card px-2 py-1 shadow-[4px_4px_0_var(--foreground)]" aria-label="Reações para a TV">
+    <div className="flex justify-between gap-1 rounded-full border-4 border-border bg-card px-2 py-1 shadow-[4px_4px_0_var(--foreground)]" aria-label="Reações para a TV">
       {G.REACTIONS.map((e) => (
-        <button key={e} type="button" disabled={cool} aria-label={`Reagir ${e}`} onClick={() => { onReact(e); setCool(true); setTimeout(() => setCool(false), 1500); }} className="text-2xl leading-none transition active:scale-125 disabled:opacity-40">{e}</button>
+        <Button key={e} type="button" disabled={cool} aria-label={`Reagir ${e}`} onClick={() => { onReact(e); setCool(true); setTimeout(() => setCool(false), 1500); }} className="min-h-11 min-w-0 flex-1 px-0 text-2xl leading-none transition active:scale-125 disabled:opacity-40">{e}</Button>
       ))}
     </div>
   );

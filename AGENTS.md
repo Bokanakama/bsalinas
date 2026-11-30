@@ -53,6 +53,8 @@ use the editor.
 
 - Master auction display clocks live in their own component while absolute deadlines resolve on the master queue — clock ticks must not rerender the board.
 - Optional wallet dialogs load lazily with intent prefetch for trade/map — reduces initial gameplay code without removing controls.
+- Player actions share a synchronous transport lock and per-snapshot duplicate guard through usePlayerAction and ActionPending; clock ticks live in DeadlineClock — prevents duplicate taps and isolates timer rendering.
+- Room opening distinguishes denied/missing access from transport failures and retries through the same refresh queue; hidden wallets defer doorbells until wake — preserves seats through outages without background read bursts.
 - Horror sensory feedback is client-local, opt-in for audio/haptics, stops on hidden/unfocused pages and honors reduced motion; shared state only supplies positions and sanity — prevents sensory preferences from changing game rules or writing room state.
 - The TV ghost animates one overlay through perimeter cell coordinates while purified altars use scoped styles — preserves board geometry and keeps player positions authoritative.
 - New crises opt into flexible altars; saved crises without the flag keep their sequence, and altar appeals reserve/refund funds on the master queue — preserves compatibility and prevents duplicate charges.

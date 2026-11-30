@@ -46,7 +46,10 @@ export async function openRoom(code: string, master = false): Promise<RoomSnapsh
     if (!row?.channel) return null;
     channels.set(code, row.channel);
     return row;
-  })().catch(() => null).finally(() => pendingAccess.delete(key));
+  })().catch((error: unknown) => {
+    if (error instanceof Error && error.message === "Acesso à sala não autorizado.") return null;
+    throw error;
+  }).finally(() => pendingAccess.delete(key));
   pendingAccess.set(key, task);
   return task;
 }
@@ -100,8 +103,7 @@ export function broadcast(code: string, event: string, payload: Record<string, u
   if (r?.ready) void r.ch.send({ type: "broadcast", event, payload }).catch(() => {});
 }
 
-export async function sendAction(code: string, playerId: string, type: string, payload: Record<string, unknown> = {}) {
-  const id = crypto.randomUUID();
+export async function sendAction(code: string, playerId: string, type: string, payload: Record<string, unknown> = {}, id = crypto.randomUUID()) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       await accessRoom(code, "send", { id, player_id: playerId, type, payload });
@@ -116,37 +118,45 @@ export async function sendAction(code: string, playerId: string, type: string, p
 export function useRoomState(code: string) {
   const [state, setState] = useState<GameState | null>(null);
   const [missing, setMissing] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
   useEffect(() => {
     let alive = true, live = false, lastRead = 0;
     let stamp = "";
     let room: ReturnType<typeof joinRoomChannel> | undefined;
-    setState(null); setMissing(false);
+    setState(null); setMissing(false); setSyncFailed(false);
     const apply = (data: RoomSnapshot | null) => {
       if (!alive) return;
+      setSyncFailed(false);
       if (!data) { setMissing(true); return; }
       if (data.updated_at > stamp) { stamp = data.updated_at; setMissing(false); setState(data.state); }
     };
     const reads = createRefreshQueue(async () => {
-      if (!alive) return;
-      apply(await accessRoom(code, "read") as RoomSnapshot | null);
-      lastRead = Date.now();
+      if (!alive || !navigator.onLine) return;
+      try {
+        if (!room) {
+          const initial = await openRoom(code);
+          if (!alive) return;
+          apply(initial);
+          if (!initial) return;
+          room = joinRoomChannel(code);
+          room.ch.on("broadcast", { event: "room_state" }, () => {
+            if (document.visibilityState === "visible") void reads.refresh();
+          });
+          let subscribed = false;
+          room.subscribe((connected) => {
+            live = connected;
+            if (connected && (subscribed || Date.now() - lastRead > 10000)) void reads.refresh();
+            if (connected) subscribed = true;
+          });
+        } else {
+          apply(await accessRoom(code, "read") as RoomSnapshot | null);
+        }
+        lastRead = Date.now();
+      } catch { if (alive) setSyncFailed(true); }
     });
-    void (async () => {
-      const initial = await openRoom(code);
-      if (!initial) { if (alive) setMissing(true); return; }
-      if (!alive) return;
-      apply(initial); lastRead = Date.now();
-      room = joinRoomChannel(code);
-      room.ch.on("broadcast", { event: "room_state" }, () => void reads.refresh());
-      let subscribed = false;
-      room.subscribe((connected) => {
-        live = connected;
-        if (connected && (subscribed || Date.now() - lastRead > 10000)) void reads.refresh();
-        if (connected) subscribed = true;
-      });
-    })();
-    const poll = setInterval(() => { if (document.visibilityState === "visible" && room && Date.now() - lastRead >= roomPollMs(live)) void reads.refresh(); }, 1500);
-    const wake = () => { if (document.visibilityState === "visible" && room) void reads.refresh(); };
+    void reads.refresh();
+    const poll = setInterval(() => { if (document.visibilityState === "visible" && Date.now() - lastRead >= roomPollMs(live)) void reads.refresh(); }, 1500);
+    const wake = () => { if (document.visibilityState === "visible") void reads.refresh(); };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
     window.addEventListener("focus", wake);
@@ -160,5 +170,5 @@ export function useRoomState(code: string) {
       room?.leave();
     };
   }, [code]);
-  return { state, missing };
+  return { state, missing, syncFailed };
 }

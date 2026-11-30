@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, Dice5, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createRoom, makeCode } from "@/lib/room";
@@ -14,6 +14,8 @@ export const Route = createFileRoute("/boro")({
     { property: "og:description", content: "O tabuleiro de Cidade Boró, com barracas, sobrados e carteiras no celular." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary_large_image" },
+    { property: "og:image", content: cover.url },
+    { name: "twitter:image", content: cover.url },
   ] }),
   component: BoroLobby,
 });
@@ -22,8 +24,11 @@ function BoroLobby() {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const creating = useRef(false);
   const [error, setError] = useState("");
   async function create() {
+    if (creating.current) return;
+    creating.current = true;
     setBusy(true); setError("");
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -37,12 +42,12 @@ function BoroLobby() {
         }
       }
     } catch { setError("Não deu para criar a sala. Confira a internet e tente de novo."); }
-    finally { setBusy(false); }
+    finally { creating.current = false; setBusy(false); }
   }
   return (
     <main className="boro-game min-h-dvh bg-background text-foreground">
       <header className="relative flex min-h-64 items-end overflow-hidden sm:min-h-80">
-        <img src={cover.url} srcSet={`${coverSmall.url} 640w, ${cover.url} 1280w`} sizes="100vw" decoding="async" alt="Praça e casinhas coloridas de Cidade Boró" className="absolute inset-0 h-full w-full object-cover" fetchPriority="high" />
+        <img src={cover.url} srcSet={`${coverSmall.url} 640w, ${cover.url} 1280w`} sizes="100vw" width={1536} height={1024} decoding="async" alt="Praça e casinhas coloridas de Cidade Boró" className="absolute inset-0 h-full w-full object-cover" fetchPriority="high" />
         <div className="absolute inset-0 bg-foreground/35" />
         <div className="relative mx-auto w-full max-w-3xl px-5 py-6 text-primary-foreground">
           <Link to="/" className="mb-6 inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft className="size-4" />Banco Boró</Link>

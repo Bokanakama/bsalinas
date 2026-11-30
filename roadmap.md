@@ -91,3 +91,9 @@
 - [x] Fuga das Trevas na 4ª volta de todos: névoa a cada 30 s, passar pelo Início, fim da partida por patrimônio.
 - [x] Verificar regras (testes) e TV/celular no navegador; salas antigas mantêm o ritual.
 
+## Melhorias nos quatro mapas
+- [ ] Indicadores de envio, bloqueio de toques duplicados e reconexão sem falsa sala inexistente.
+- [ ] Novidades não bloqueantes, reações sem cobrir ações, nomes e grupos legíveis; atalhos fora da vez.
+- [ ] Relógios isolados, imagens dimensionadas e metadados de capas; manter textos da TV como alternativa ao áudio.
+- [ ] Verificar testes e partidas reais nos quatro mapas, incluindo rede lenta e reconexão.
+

@@ -8,6 +8,9 @@ import { SelvaRulesButton } from "@/components/SelvaGuide";
 import { CurseReveal, HorrorPanel, HorrorRulesButton } from "@/components/HorrorPanel";
 import { DreadPanel } from "@/components/DreadPanel";
 import { Button } from "@/components/ui/button";
+import { ConnectionStatus } from "@/components/ConnectionStatus";
+import { RoomSkeleton } from "@/components/RoomSkeleton";
+import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { Board } from "@/components/Board";
 import { DicePair } from "@/components/Dice";
 import { music, sfx, voice, type VoiceClip } from "@/lib/sfx";
@@ -37,6 +40,11 @@ function Master() {
   const { code } = Route.useParams();
   const [state, setState] = useState<G.GameState | null>(null);
   const [missing, setMissing] = useState(false);
+  const online = useNetworkStatus();
+  const [readFailed, setReadFailed] = useState(false);
+  const [writeFailed, setWriteFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const saveVersion = useRef(0);
   const [displayPos, setDisplayPos] = useState<Record<string, number>>({});
   const [origin, setOrigin] = useState("");
   const [focus, setFocus] = useState<number | null>(null);
@@ -58,7 +66,9 @@ function Master() {
   const commit = useCallback((next: G.GameState) => {
     ref.current = next;
     setState(next);
-    void publishState(code, next).catch(() => console.error("Não deu para salvar a sala."));
+    const version = ++saveVersion.current;
+    setSaving(true);
+    void publishState(code, next).then(() => setWriteFailed(false)).catch(() => setWriteFailed(true)).finally(() => { if (version === saveVersion.current) setSaving(false); });
   }, [code]);
 
   const handle = useCallback(async (a: ActionRow) => {
@@ -185,14 +195,21 @@ function Master() {
     privatePact.current = null; pactOpened.current = false;
     let alive = true, live = false, lastRead = 0;
     let room: ReturnType<typeof joinRoomChannel> | undefined;
+    let opening = false;
     const reads = createRefreshQueue(async () => {
-      if (!alive || !ref.current) return;
-      const since = ref.current.lastActionAt;
-      const backlog = await accessRoom(code, "actions", since ? { since } : {}, true) as unknown as ActionRow[];
-      if (alive) backlog?.forEach((a) => { if (!seen.current.has(a.id)) enqueue(a); });
-      lastRead = Date.now();
+      if (!alive || !navigator.onLine) return;
+      if (!ref.current) { await initialize(); return; }
+      try {
+        const since = ref.current.lastActionAt;
+        const backlog = await accessRoom(code, "actions", since ? { since } : {}, true) as unknown as ActionRow[];
+        if (alive) { setReadFailed(false); backlog?.forEach((a) => { if (!seen.current.has(a.id)) enqueue(a); }); }
+        lastRead = Date.now();
+      } catch { if (alive) setReadFailed(true); }
     });
-    (async () => {
+    const initialize = async () => {
+      if (opening || !alive || !navigator.onLine) return;
+      opening = true;
+      try {
       const data = await openRoom(code, true);
       if (!alive) return;
       if (!data) { setMissing(true); return; }
@@ -216,10 +233,14 @@ function Master() {
         if (connected && subscribed) void reads.refresh();
         if (connected) subscribed = true;
       });
-      await reads.refresh();
-    })().catch(() => { if (alive) setMissing(true); });
-    const poll = setInterval(() => { if (ref.current && Date.now() - lastRead >= roomPollMs(live)) void reads.refresh(); }, 1500);
-    const wake = () => { if (ref.current) void reads.refresh(); };
+      setReadFailed(false);
+      void reads.refresh();
+      } catch { if (alive) setReadFailed(true); }
+      finally { opening = false; }
+    };
+    void initialize();
+    const poll = setInterval(() => { if (Date.now() - lastRead >= roomPollMs(live)) void reads.refresh(); }, 1500);
+    const wake = () => { void reads.refresh(); if (ref.current) void publishState(code, ref.current).then(() => setWriteFailed(false)).catch(() => setWriteFailed(true)); };
     window.addEventListener("online", wake); window.addEventListener("focus", wake);
     return () => { alive = false; generation.current++; reads.stop(); clearInterval(poll); window.removeEventListener("online", wake); window.removeEventListener("focus", wake); room?.leave(); };
   }, [code, enqueue, commit]);
@@ -378,7 +399,7 @@ function Master() {
   }, [evId]);
 
   if (missing) return <div className="p-8 text-center font-display">Sala não encontrada ou este aparelho não tem autorização para controlar o tabuleiro. Crie uma nova sala ou volte ao aparelho que a criou. <Link to="/" className="text-primary underline">Voltar</Link></div>;
-  if (!state) return <div className="azulejo flex h-dvh flex-col items-center justify-center gap-3 font-display"><span className="animate-spin-slow text-6xl">🎲</span>Montando o tabuleiro…</div>;
+  if (!state) return <RoomSkeleton master online={online} failed={readFailed} />;
 
   const joinUrl = `${origin}/jogar/${code}`;
   const cur = G.current(state);
@@ -429,13 +450,13 @@ function Master() {
         <div className="rounded-lg border-4 border-border bg-card p-2"><QRCodeSVG value={joinUrl} size={256} style={{ width: "34cqw", height: "34cqw" }} /></div>
         <p className="font-display text-[9cqw] leading-none tracking-[0.3em] text-primary">{code}</p>
         {/* The Shadow Pact belongs to the legacy ritual; new rooms use the two-act dread. */}
-        <button
+        <Button variant="ghost"
           onClick={() => { sfx.unlock(); commit(G.start(state)); }}
           disabled={state.players.length < 2}
           className="rounded-xl border-4 border-border bg-primary px-5 py-2 font-display text-primary-foreground shadow-[4px_4px_0_var(--foreground)] disabled:opacity-40"
         >
           {state.players.length < 2 ? "Mínimo 2 jogadores" : "Começar partida"}
-        </button>
+        </Button>
       </>
     ) : (
       <>
@@ -495,8 +516,9 @@ function Master() {
         <span className="font-display tracking-widest text-[clamp(12px,2.2vh,24px)]">{code}</span>
         {G.cityOf(state) === "selva" && <SelvaRulesButton className="border-primary-foreground" />}
         {G.cityOf(state) === "esquecidos" && <HorrorRulesButton />}
-        <button onClick={() => setPaused(true)} aria-label="Pausar" className="min-h-10 rounded-lg border-2 border-primary-foreground px-2 font-display">❚❚</button>
+        <Button variant="ghost" onClick={() => setPaused(true)} aria-label="Pausar" className="min-h-10 rounded-lg border-2 border-primary-foreground px-2 font-display">❚❚</Button>
       </div>
+      <ConnectionStatus online={online} syncing={saving} failed={readFailed || writeFailed} />
       <Gazette state={state} className="text-[clamp(10px,1.7vh,18px)]" />
       <RelicTracker state={state} className="text-[clamp(10px,1.7vh,18px)]" />
       <HorrorPanel state={state} />
@@ -507,7 +529,7 @@ function Master() {
           const props = Object.entries(state.owners).filter(([, o]) => o === p.id);
           const active = state.phase === "playing" && i === state.turn;
           return (
-            <button type="button" key={p.id} onClick={() => !p.out && setHostFor(p.id)} aria-label={`Opções de ${p.name}`} style={{ "--player-color": p.color } as React.CSSProperties} className={`player-summary flex items-center text-left ${p.out ? "opacity-40 grayscale" : ""} gap-2 rounded-xl bg-card p-[0.7vh] shadow-[var(--shadow-soft)] transition ${active ? "ring-4 ring-secondary" : ""}`}>
+            <Button variant="ghost" type="button" key={p.id} onClick={() => !p.out && setHostFor(p.id)} aria-label={`Opções de ${p.name}`} style={{ "--player-color": p.color } as React.CSSProperties} className={`player-summary flex items-center text-left ${p.out ? "opacity-40 grayscale" : ""} gap-2 rounded-xl bg-card p-[0.7vh] shadow-[var(--shadow-soft)] transition ${active ? "ring-4 ring-secondary" : ""}`}>
               <Animal id={p.animal} className={`h-[clamp(28px,6.5vh,80px)] w-auto ${active ? "animate-bob" : ""}`} />
               <div className="min-w-0 flex-1">
                 <p className="player-name truncate font-display text-[clamp(11px,2.1vh,22px)]" style={{ color: p.color }}>{p.name}{p.jail ? " 👮" : ""}{p.freeJail ? " 🎫" : ""}{p.out ? " · faliu" : ""}</p>
@@ -517,7 +539,7 @@ function Master() {
                   {props.map(([sq]) => <span key={sq} title={G.boardFor(state)[+sq]!.name} className="h-[1vh] w-[1.5vh] rounded-sm border border-border" style={{ background: `var(--group-${G.boardFor(state)[+sq]!.group})` }} />)}
                 </div>
               </div>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -545,16 +567,16 @@ function Master() {
           <div className="flex max-h-full w-full max-w-xl flex-col gap-3 rounded-2xl border-4 border-border bg-card p-5 shadow-[8px_8px_0_var(--foreground)]">
             <h2 className="font-display text-3xl text-primary">Pausa</h2>
             <div className="flex gap-2">
-              <button onClick={() => setPaused(false)} className="flex-1 rounded-xl border-4 border-border bg-primary py-2 font-display text-primary-foreground">Continuar</button>
-              <button onClick={fullscreen} className="flex-1 rounded-xl border-4 border-border bg-secondary py-2 font-display">Tela cheia</button>
-              <button onClick={() => { if (song) music.stop(); else music.start(); setSong(!song); }} className="flex-1 rounded-xl border-4 border-border bg-success py-2 font-display text-success-foreground">{song ? "🎵 Música" : "🔇 Música"}</button>
-              <button onClick={() => { setVoice((v) => !v); voice.stop(); }} className="flex-1 rounded-xl border-4 border-border bg-accent py-2 font-display text-accent-foreground">{voiceOn ? "🔊 Narração" : "🔇 Narração"}</button>
+              <Button variant="ghost" onClick={() => setPaused(false)} className="flex-1 rounded-xl border-4 border-border bg-primary py-2 font-display text-primary-foreground">Continuar</Button>
+              <Button variant="ghost" onClick={fullscreen} className="flex-1 rounded-xl border-4 border-border bg-secondary py-2 font-display">Tela cheia</Button>
+              <Button variant="ghost" onClick={() => { if (song) music.stop(); else music.start(); setSong(!song); }} className="flex-1 rounded-xl border-4 border-border bg-success py-2 font-display text-success-foreground">{song ? "🎵 Música" : "🔇 Música"}</Button>
+              <Button variant="ghost" onClick={() => { setVoice((v) => !v); voice.stop(); }} className="flex-1 rounded-xl border-4 border-border bg-accent py-2 font-display text-accent-foreground">{voiceOn ? "🔊 Narração" : "🔇 Narração"}</Button>
               <Link to="/" className="flex-1 rounded-xl border-4 border-border bg-muted py-2 text-center font-display">Sair</Link>
             </div>
             {state.phase === "playing" && (
               <div className="flex flex-wrap gap-2">
-                <button disabled={state.moving || (!!pd && !["buy", "pix", "debt"].includes(pd.kind))} onClick={() => { hostAct("skipTurn"); setPaused(false); }} className="flex-1 rounded-xl border-4 border-border bg-secondary py-2 font-display">⏭️ Passar a vez de {cur?.name}</button>
-                <button onClick={() => { setHostFor(cur?.id ?? null); setPaused(false); }} className="flex-1 rounded-xl border-4 border-border bg-destructive py-2 font-display text-destructive-foreground">🚫 Desconectar jogador…</button>
+                <Button variant="ghost" disabled={state.moving || (!!pd && !["buy", "pix", "debt"].includes(pd.kind))} onClick={() => { hostAct("skipTurn"); setPaused(false); }} className="flex-1 rounded-xl border-4 border-border bg-secondary py-2 font-display">⏭️ Passar a vez de {cur?.name}</Button>
+                <Button variant="ghost" onClick={() => { setHostFor(cur?.id ?? null); setPaused(false); }} className="flex-1 rounded-xl border-4 border-border bg-destructive py-2 font-display text-destructive-foreground">🚫 Desconectar jogador…</Button>
               </div>
             )}
             <h3 className="font-display">Histórico</h3>
@@ -573,9 +595,9 @@ function Master() {
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-foreground/60 p-6" onClick={() => setHostFor(null)}>
             <div role="dialog" aria-label={`Opções de ${p.name}`} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-2xl border-4 border-border bg-card p-5 shadow-[8px_8px_0_var(--foreground)]">
               <div className="flex items-center gap-3"><Animal id={p.animal} className="h-16 w-auto" /><h2 className="font-display text-3xl" style={{ color: p.color }}>{p.name}</h2></div>
-              {isTurn && <button onClick={() => { hostAct("skipTurn"); setHostFor(null); }} className="rounded-xl border-4 border-border bg-secondary py-2 font-display">⏭️ Passar a vez</button>}
-              <button onClick={() => { if (window.confirm(`${p.name} vai ${state.phase === "lobby" ? "sair da sala" : "falir e devolver os bens ao banco"}. Confirmar?`)) { hostAct("kick", { id: p.id }); setHostFor(null); } }} className="rounded-xl border-4 border-border bg-destructive py-2 font-display text-destructive-foreground">{state.phase === "lobby" ? "Tirar da sala" : "🚫 Desconectar / Falir jogador"}</button>
-              <button onClick={() => setHostFor(null)} className="rounded-xl border-4 border-border bg-muted py-2 font-display">Fechar</button>
+              {isTurn && <Button variant="ghost" onClick={() => { hostAct("skipTurn"); setHostFor(null); }} className="rounded-xl border-4 border-border bg-secondary py-2 font-display">⏭️ Passar a vez</Button>}
+              <Button variant="ghost" onClick={() => { if (window.confirm(`${p.name} vai ${state.phase === "lobby" ? "sair da sala" : "falir e devolver os bens ao banco"}. Confirmar?`)) { hostAct("kick", { id: p.id }); setHostFor(null); } }} className="rounded-xl border-4 border-border bg-destructive py-2 font-display text-destructive-foreground">{state.phase === "lobby" ? "Tirar da sala" : "🚫 Desconectar / Falir jogador"}</Button>
+              <Button variant="ghost" onClick={() => setHostFor(null)} className="rounded-xl border-4 border-border bg-muted py-2 font-display">Fechar</Button>
             </div>
           </div>
         );

@@ -1,24 +1,21 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Droplet, Flame, Coins, Home, Skull, Footprints } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Animal } from "@/components/Animal";
+import { DeadlineClock } from "@/components/DeadlineClock";
+import { ActionButton as Button } from "@/components/ActionButton";
 import * as G from "@/lib/game";
 import { BANQUET_FLAMES, BANQUET_LAPS, BLOOD_COST, FLIGHT_LAPS, TRIBUTE_COST } from "@/lib/esquecidos";
 
-const clock = (ms: number) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
-
 /** Shared view of the two-act crisis and the card tremor; the phone version adds the sacrifice buttons. */
 export function DreadPanel({ state, playerId, act }: { state: G.GameState; playerId?: string; act?: (type: string, payload?: Record<string, unknown>) => void }) {
-  const [now, setNow] = useState(0);
   const [square, setSquare] = useState("");
-  useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   if (G.cityOf(state) !== "esquecidos" || state.curse || state.phase !== "playing") return null;
   const actNow = G.dreadAct(state);
   const d = state.dread;
   const alive = state.players.filter((p) => !p.out);
   const minLaps = Math.min(...alive.map((p) => p.laps ?? 0));
   const me = state.players.find((p) => p.id === playerId);
-  const tremor = state.drift ? <p className="text-xs text-muted-foreground" role="timer">Terremoto dos cards em <strong className="text-foreground">{now ? clock(state.drift.nextAt - now) : "—"}</strong></p> : null;
+  const tremor = state.drift ? <p className="text-xs text-muted-foreground">Terremoto dos cards em <strong className="text-foreground"><DeadlineClock deadline={state.drift.nextAt} /></strong></p> : null;
 
   if (actNow === "banquet" && d?.banquet) {
     const b = d.banquet;
@@ -27,7 +24,7 @@ export function DreadPanel({ state, playerId, act }: { state: G.GameState; playe
     const mine = Object.entries(state.owners).filter(([, o]) => o === playerId);
     const blocked = !me || me.out || state.moving;
     return <section aria-label="O Banquete das Sombras" className="dread-panel dread-banquet border-y border-destructive/60 py-3">
-      <div className="flex items-center justify-between gap-2"><h2 className="font-display text-lg text-destructive"><Skull className="mr-1 inline size-5" />O Banquete das Sombras</h2><strong className="font-display text-xl" role="timer">{now ? clock(b.deadline - now) : "—"}</strong></div>
+      <div className="flex items-center justify-between gap-2"><h2 className="font-display text-lg text-destructive"><Skull className="mr-1 inline size-5" />O Banquete das Sombras</h2><strong className="font-display text-xl"><DeadlineClock deadline={b.deadline} /></strong></div>
       <div className="my-2 flex justify-center gap-3" aria-label={`${left} de ${BANQUET_FLAMES} Chamas Negras acesas`}>{Array.from({ length: BANQUET_FLAMES }, (_, i) => <Flame key={i} className={`size-9 ${i < left ? "black-flame" : "text-muted-foreground opacity-30"}`} />)}</div>
       <p className="text-sm">A Entidade quer <strong>{left}</strong> sacrifício{left === 1 ? "" : "s"}. Qualquer jogador pode oferecer a qualquer momento.</p>
       {b.offerings.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Já sacrificaram: {b.offerings.map((o) => state.players.find((p) => p.id === o.playerId)?.name).join(", ")}</p>}
@@ -47,9 +44,9 @@ export function DreadPanel({ state, playerId, act }: { state: G.GameState; playe
     const safe = me ? G.hasEscaped(state, me.id) : false;
     const steps = me ? (G.boardFor(state).length - me.pos) % G.boardFor(state).length || G.boardFor(state).length : 0;
     return <section aria-label="A Fuga das Trevas" className="dread-panel dread-flight border-y border-secondary/70 py-3">
-      <div className="flex items-center justify-between gap-2"><h2 className="font-display text-lg text-secondary"><Footprints className="mr-1 inline size-5" />A Fuga das Trevas</h2><strong className="font-display text-xl" role="timer">{now ? clock(f.deadline - now) : "—"}</strong></div>
+      <div className="flex items-center justify-between gap-2"><h2 className="font-display text-lg text-secondary"><Footprints className="mr-1 inline size-5" />A Fuga das Trevas</h2><strong className="font-display text-xl"><DeadlineClock deadline={f.deadline} /></strong></div>
       <p className="text-sm">Passem pelo <strong>Altar do Início</strong> antes do fim. Quem ficar para trás perde 50% do saldo, e então a partida termina.</p>
-      <p className="mt-1 text-xs text-muted-foreground">Próximo bairro devorado em {now ? clock(f.nextFogAt - now) : "—"} · {f.fogGroups.length}/8 bairros</p>
+      <p className="mt-1 text-xs text-muted-foreground">Próximo bairro devorado em <DeadlineClock deadline={f.nextFogAt} /> · {f.fogGroups.length}/8 bairros</p>
       {me && <p role="status" className={`mt-2 font-display text-lg ${safe ? "text-success" : "text-destructive"}`}>{safe ? "Você está a salvo na luz" : `Faltam ${steps} casas até o Início`}</p>}
       <ul className="mt-2 grid grid-cols-2 gap-1">{alive.map((p) => <li key={p.id} className="flex items-center gap-1 text-xs"><Animal id={p.animal} className="size-6 object-contain" /><span className="min-w-0 flex-1 truncate">{p.name}</span><span className={G.hasEscaped(state, p.id) ? "font-bold text-success" : "text-muted-foreground"}>{G.hasEscaped(state, p.id) ? "salvo" : "na névoa"}</span></li>)}</ul>
       <div className="mt-2">{tremor}</div>

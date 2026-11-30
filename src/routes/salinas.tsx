@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { createRoom, makeCode } from "@/lib/room";
 
 export const Route = createFileRoute("/salinas")({
@@ -20,9 +21,12 @@ function Home() {
   const nav = useNavigate();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const creating = useRef(false);
   const [err, setErr] = useState("");
 
   async function create() {
+    if (creating.current) return;
+    creating.current = true;
     setBusy(true); setErr("");
     let c = "";
     try {
@@ -31,9 +35,9 @@ function Home() {
         try { await createRoom(c); break; }
         catch (error) { if (!(error instanceof Error) || error.message !== "Código indisponível." || attempt === 3) throw error; }
       }
-      nav({ to: "/mestre/$code", params: { code: c } });
+      await nav({ to: "/mestre/$code", params: { code: c } });
     } catch { setErr("Não deu para criar a sala. Verifique a internet e tente de novo."); }
-    finally { setBusy(false); }
+    finally { creating.current = false; setBusy(false); }
   }
 
   return (
@@ -60,9 +64,9 @@ function Home() {
           <div className="rounded-2xl border-4 border-border bg-secondary p-5 shadow-[6px_6px_0_var(--foreground)]">
             <h2 className="font-display text-2xl">Sou o tabuleiro</h2>
             <p className="mb-3 text-sm">Use na TV ou num celular deitado. Ele é o banco central.</p>
-            <button disabled={busy} onClick={create} className="min-h-12 w-full rounded-xl border-4 border-border bg-primary py-3 font-display text-lg text-primary-foreground active:translate-y-1">
+            <Button variant="ghost" disabled={busy} onClick={create} className="min-h-12 w-full rounded-xl border-4 border-border bg-primary py-3 font-display text-lg text-primary-foreground active:translate-y-1">
               {busy ? <span className="inline-flex items-center gap-2"><span className="animate-spin-slow">🎲</span>Criando…</span> : "Criar sala"}
-            </button>
+            </Button>
             {err && <p role="alert" className="mt-2 text-sm font-bold text-destructive">{err}</p>}
           </div>
           <form
@@ -80,9 +84,9 @@ function Home() {
               autoComplete="off"
               className="mb-3 w-full rounded-xl border-4 border-border bg-background p-3 text-center font-display text-3xl tracking-[0.4em]"
             />
-            <button disabled={code.length !== 4} className="min-h-12 w-full rounded-xl border-4 border-border bg-accent py-3 font-display text-lg text-accent-foreground disabled:opacity-40">
+            <Button variant="ghost" disabled={code.length !== 4} className="min-h-12 w-full rounded-xl border-4 border-border bg-accent py-3 font-display text-lg text-accent-foreground disabled:opacity-40">
               {code.length === 4 ? "Entrar na sala" : `Faltam ${4 - code.length} letra${4 - code.length > 1 ? "s" : ""}`}
-            </button>
+            </Button>
           </form>
         </section>
       </div>

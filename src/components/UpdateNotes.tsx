@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { ChevronDown, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 export const UPDATE_VERSION = "2026-11-30-dois-atos";
 const NOTES = [
@@ -35,16 +37,17 @@ export function UpdateNotes({ city }: { city: string }) {
   const KEY = `${BASE_KEY}-${city}`;
   const notes = notesFor(city);
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => { try { if (localStorage.getItem(KEY) !== UPDATE_VERSION) setOpen(true); } catch { /* sem storage */ } }, [KEY]);
   if (!open) return null;
   const close = () => { try { localStorage.setItem(KEY, UPDATE_VERSION); } catch { /* ignore */ } setOpen(false); };
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/50 p-3 sm:items-center" role="dialog" aria-label="Novidades">
-      <div className="w-full max-w-md rounded-2xl border-4 border-border bg-card p-4 shadow-[6px_6px_0_var(--foreground)]">
-        <p className="font-display text-2xl">✨ Novidades no jogo</p>
-        <ul className="my-3 space-y-2 text-sm">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
-        <button onClick={close} className="min-h-12 w-full rounded-xl border-4 border-border bg-secondary py-2 font-display text-lg">Bora jogar!</button>
+    <aside className="border-y border-border py-1" aria-label="Novidades">
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" className="h-11 min-w-0 flex-1 justify-between px-2" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}><span className="truncate">✨ Novidades no jogo</span><ChevronDown className={expanded ? "rotate-180" : ""} /></Button>
+        <Button variant="ghost" size="icon" className="size-11" onClick={close} aria-label="Dispensar novidades" title="Dispensar novidades"><X /></Button>
       </div>
-    </div>
+      {expanded && <ul className="my-3 space-y-2 px-2 text-sm">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+    </aside>
   );
 }
