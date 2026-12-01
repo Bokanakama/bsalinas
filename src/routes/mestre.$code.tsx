@@ -447,7 +447,7 @@ function Master() {
     ) : state.phase === "lobby" ? (
       <>
         <p className="font-display text-[5.0cqw]">Entre pelo celular</p>
-        <div className="rounded-lg border-4 border-border bg-card p-2"><QRCodeSVG value={joinUrl} size={256} style={{ width: "34cqw", height: "34cqw" }} /></div>
+        <div className="room-qr rounded-lg border-4 border-border p-2"><QRCodeSVG value={joinUrl} size={256} level="M" marginSize={4} bgColor="var(--qr-background)" fgColor="var(--qr-foreground)" title="QR Code para entrar na sala" style={{ width: "34cqw", height: "34cqw" }} /></div>
         <p className="font-display text-[9cqw] leading-none tracking-[0.3em] text-primary">{code}</p>
         {/* The Shadow Pact belongs to the legacy ritual; new rooms use the two-act dread. */}
         <Button variant="ghost"

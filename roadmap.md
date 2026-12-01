@@ -97,3 +97,7 @@
 - [x] Relógios isolados, imagens dimensionadas e metadados de capas; manter textos da TV como alternativa ao áudio.
 - [x] Verificar testes e início de partidas reais nos quatro mapas, incluindo rede lenta e reconexão (164 testes; TV 1280×800 e celulares 390×844; não foram partidas completas).
 
+## QR Code dos Esquecidos (prompt-42)
+- [x] Corrigir margem de leitura e fundo do QR Code, preservando o tamanho do tabuleiro e o endereço de entrada.
+- [x] Decodificar o QR exibido e entrar na sala pelo endereço lido; verificar os demais mapas (original e reduzido com leve desfoque; 9 testes passaram; build OK; câmera física não testada).
+
