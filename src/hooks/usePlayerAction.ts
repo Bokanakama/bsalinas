@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { sendAction } from "@/lib/room";
 
 /** Lock synchronously, including the gap between transport acceptance and a board update. */
-export function usePlayerAction(code: string, playerId: string, revision: string | undefined) {
+export function usePlayerAction(code: string, playerId: string, revision: string | null | undefined) {
   const busy = useRef(false);
   const submitted = useRef(new Set<string>());
   const retries = useRef(new Map<string, string>());

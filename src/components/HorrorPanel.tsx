@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Flame, HelpCircle, KeyRound, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ActionButton as Button } from "@/components/ActionButton";
 import { Animal } from "@/components/Animal";
 import { RitualTuning } from "@/components/RitualTuning";
 import * as G from "@/lib/game";

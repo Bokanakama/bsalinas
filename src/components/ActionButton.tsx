@@ -15,7 +15,7 @@ export function ActionButton({ children, onClick, disabled, className, variant =
     disabled={disabled || pending} aria-busy={loading}
     onClick={(event) => { setInitiated(true); onClick?.(event); }}
     onBlur={() => { if (!pending) setInitiated(false); }}>
-    <span className={cn("inline-flex min-w-0 items-center justify-center gap-2", loading && "opacity-0")}>{children}</span>
+    <span className={cn("inline-flex min-w-0 max-w-full items-center justify-center gap-2 [flex-direction:inherit]", loading && "opacity-0")}>{children}</span>
     {loading && <span className="absolute inset-0 flex items-center justify-center gap-2" role="status"><LoaderCircle className="animate-spin" /><span className="text-sm">Enviando…</span></span>}
   </Button>;
 }

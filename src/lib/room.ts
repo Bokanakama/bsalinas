@@ -103,7 +103,7 @@ export function broadcast(code: string, event: string, payload: Record<string, u
   if (r?.ready) void r.ch.send({ type: "broadcast", event, payload }).catch(() => {});
 }
 
-export async function sendAction(code: string, playerId: string, type: string, payload: Record<string, unknown> = {}, id = crypto.randomUUID()) {
+export async function sendAction(code: string, playerId: string, type: string, payload: Record<string, unknown> = {}, id: string = crypto.randomUUID()) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       await accessRoom(code, "send", { id, player_id: playerId, type, payload });
@@ -120,24 +120,25 @@ export function useRoomState(code: string) {
   const [missing, setMissing] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
   useEffect(() => {
-    let alive = true, live = false, lastRead = 0;
+    let alive = true, live = false, lastRead = 0, denied = false;
     let stamp = "";
     let room: ReturnType<typeof joinRoomChannel> | undefined;
     setState(null); setMissing(false); setSyncFailed(false);
     const apply = (data: RoomSnapshot | null) => {
       if (!alive) return;
       setSyncFailed(false);
-      if (!data) { setMissing(true); return; }
+      if (!data) { denied = true; setMissing(true); return; }
       if (data.updated_at > stamp) { stamp = data.updated_at; setMissing(false); setState(data.state); }
     };
     const reads = createRefreshQueue(async () => {
-      if (!alive || !navigator.onLine) return;
+      if (!alive || denied || !navigator.onLine) return;
       try {
         if (!room) {
           const initial = await openRoom(code);
           if (!alive) return;
           apply(initial);
           if (!initial) return;
+          lastRead = Date.now();
           room = joinRoomChannel(code);
           room.ch.on("broadcast", { event: "room_state" }, () => {
             if (document.visibilityState === "visible") void reads.refresh();

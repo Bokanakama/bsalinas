@@ -48,4 +48,32 @@ describe("Room state reads", () => {
     expect(hook.result.current.state?.round).toBe(3);
     hook.unmount();
   });
+
+  it("does not label an opening network failure as a missing room and retries on wake", async () => {
+    mocks.request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const hook = renderHook(() => useRoomState("ABCD"));
+    await waitFor(() => expect(hook.result.current.syncFailed).toBe(true));
+    expect(hook.result.current.missing).toBe(false);
+    mocks.request.mockResolvedValue({ result: { channel: "channel", state: newState(), updated_at: "2026-11-30T00:00:00Z" } });
+    await act(async () => window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(hook.result.current.state?.phase).toBe("lobby"));
+    expect(hook.result.current.syncFailed).toBe(false);
+    hook.unmount();
+  });
+
+  it("defers broadcast reads while the wallet is hidden and repairs on visibility", async () => {
+    mocks.request.mockResolvedValue({ result: { channel: "channel", state: newState(), updated_at: "2026-11-30T00:00:00Z" } });
+    const hook = renderHook(() => useRoomState("ABCD"));
+    await waitFor(() => expect(hook.result.current.state?.phase).toBe("lobby"));
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    const doorbell = mocks.on.mock.calls[0]?.[2] as (() => void) | undefined;
+    await act(async () => doorbell?.());
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("visible");
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    visibility.mockRestore();
+    hook.unmount();
+  });
 });
